@@ -1,0 +1,16 @@
+# 签名密钥与构建产物：不进仓库
+*.jks
+*.keystore
+*.idsig
+maafast.keystore.properties
+
+# 内部工作记录（含本机路径、设备序列号，只留本地）
+工作记录/
+
+# 构建中间物
+build/
+dist/
+*.apk.part
+*.part
+*.merge
+F:/_maabuild
