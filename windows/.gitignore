@@ -1,0 +1,8 @@
+*.exe
+*.zip
+*.part
+*.log
+bin/
+obj/
+.work/
+工作记录/

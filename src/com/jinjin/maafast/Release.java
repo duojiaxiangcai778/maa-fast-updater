@@ -8,6 +8,7 @@ public class Release {
     public final long size;
     public final String url;         // github 原始下载地址
     public final boolean hasAsset;
+    public String digest;
 
     public Release(String tag, String version, String assetName, long size, String url, boolean hasAsset) {
         this.tag = tag;

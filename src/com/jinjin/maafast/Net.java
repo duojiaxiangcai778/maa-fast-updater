@@ -296,7 +296,10 @@ public class Net {
                 if (!target.matchAsset(name)) continue;
                 long size = a.optLong("size", 0L);
                 String url = a.optString("browser_download_url", "");
-                return new Release(tag, version, name, size, url, true);
+                if(!name.matches("[a-zA-Z0-9_.+-]+") || !url.startsWith("https://github.com/"+target.repo+"/releases/download/"))continue;
+                Release release=new Release(tag,version,name,size,url,true);
+                release.digest=a.optString("digest","");
+                return release;
             }
         }
         return new Release(tag, version, null, 0L, null, false);

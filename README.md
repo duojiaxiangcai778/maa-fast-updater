@@ -1,102 +1,53 @@
-# MAA 秒更（MAA Fast Updater）
+# MAA 秒更
 
-安卓端一键更新器：把 **MAA 明日方舟（MaaMeow）** 和 **MaaEnd 终末地（MaaFwApp）** 的**本体 + 资源**更新，
-从「App 内直连 GitHub 慢速下载」换成「并发探路 + 多线程分块下载 + root 静默安装」。
+在 Android、Linux 和 Windows 上检查和更新 MAA 明日方舟与 MaaEnd 终末地。三端共用一个[发布页](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/latest)。这是独立的社区工具，下载包不含游戏、个人设置或账号。
 
-![界面](docs/screenshots/app.png)
+| 使用环境 | 下载文件 | 能更新什么 |
+| --- | --- | --- |
+| Android 9 及以上 | [MAA-fast-updater-1.3.0.apk](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.3.0/MAA-fast-updater-1.3.0.apk) | MaaMeow、MaaEnd 的 APK，以及获得 Root 后的 MaaMeow 资源 |
+| Linux ARM64 或 x86-64 | [maa-fast-linux.pyz](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.3.0/maa-fast-linux.pyz) | Linux 原生包、原生 MAA 资源，或通过已安装的 Droidloom 管理安卓 APK |
+| Windows x64 | [MaaPcHelper.exe](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.3.0/MaaPcHelper.exe) | 多份原生助手、记住路径、离线资源、本机同步和 MaaEnd 稳定版或测试版 |
 
-- 包名：`com.jinjin.maafast`
-- 当前版本：**1.2.1**（versionCode 5），安装包在仓库根 `MAA秒更-1.2.1.apk`
-- 零依赖构建：只用 aapt2 / javac / d8 / apksigner，不需要 Gradle、AndroidX、Kotlin
+## Linux
 
-## 它能解决什么
+用普通用户运行 `python3 maa-fast-linux.pyz`。需要 Python 3.10 以上，图形界面还需 GTK 4 和 PyGObject。Fedora 可用 `sudo dnf install python3-gobject gtk4`。命令行无需图形库。
 
-| 痛点 | 这里的做法 |
-|---|---|
-| GitHub 直连只有 0.02–0.04 MB/s | 11 个公共加速站并发探测，谁先给合格响应谁上 |
-| 加速站快慢差 10 倍，固定顺序总吃最慢那条 | 再用 700 KB 采样测真实吞吐，按实测排序；下载中掉速自动换站 |
-| 单线程跑不满带宽 | 大包按 Range 分 8 路并行，`RandomAccessFile` 按偏移直写（无需合并） |
-| 装完 APK 后 MAA 仍提示「资源要更新」 | 自己生成 MAA 0.30+ 的增量资源包 `maa_overlay.pak` |
-| 点安装器一遍遍确认 | root 静默安装（无 root 时回退系统安装器） |
+安装了 Droidloom 的平板默认显示安卓选项。它调用 `droidloomctl install` 更新相同签名的独立 APK。APK 中的资源随整包更新。MaaMeow 的独立资源请在应用内更新，普通 Linux 用户不写 Android 私有目录。
 
-实测（OnePlus 23046RP50C / Android 15 / KernelSU）：
+选择 Linux 原生时，使用上游原生发布包。MAA 包含命令行程序、核心库和资源。MaaEnd 保留官方运行包结构。默认只管理 `~/.local/share/maa-fast-updater/` 下由本工具创建的副本，支持 XDG_DATA_HOME。不要在目标正在运行时更新。已有配置、用户目录和较新的独立资源会被保留。首次安装不覆盖同名的外部目录。
 
-| 场景 | 改前 | 改后 |
-|---|---|---|
-| 资源包 14.6 MB | 52.5 s（0.27 MB/s） | 8.5 s（1.8 MB/s），另一时段 14.7 s |
-| 本体包 203.8 MB | 单流 1.45 MB/s（约 140 s） | **20.5 s（≈10.4 MB/s）** |
-
-## 为什么「本体更新 ≠ 资源更新」
-
-MAA 0.30+ 的资源由两层组成：
-
-```
-APK 内 assets/maa_base.pak        ← 基线（随 APK 发布，只读）
-files/maa/ro/maa_overlay.pak      ← 增量层（App 私有目录，可写）
+```sh
+python3 maa-fast-linux.pyz check maa
+python3 maa-fast-linux.pyz install maa
+python3 maa-fast-linux.pyz resources maa
+python3 maa-fast-linux.pyz install end
+python3 maa-fast-linux.pyz install meow
+python3 maa-fast-linux.pyz install end-apk
+python3 maa-fast-linux.pyz status
 ```
 
-MAA 比的是**资源仓库最新版本** vs **本地 pak 里的版本戳**（`resource/version.json` 的 `last_updated`），
-跟 APK 版本无关。所以只更新 APK，MAA 仍然会提示「资源要更新」。
+离线安装示例为 `python3 maa-fast-linux.pyz install meow --offline MaaMeow-v0.30.2-arm64-v8a.apk`。只接受内置清单记录的版本、原始文件名、架构、长度和 SHA-256。在线本体更新按 GitHub 官方 Release 摘要复核。资源通过官方 MaaResource 的 HTTPS 地址获取，在暂存目录校验和合并，拒绝版本回退与目录穿越。
 
-本工具的做法与官方同构：下载 `MaaResource` 的 `main.zip`，只把与基线**不同**的文件打成
-MAAPAK v1 delta 包写进 overlay，版本戳取 zip 里的 `last_updated`。实测 5,458 个文件里通常只有 1–2 个不同，
-产物约 28 KB。
+## Android
 
-![MAA 侧资源版本](docs/screenshots/maa-resource.png)
+打开后选择要更新的应用。可以关闭“优先使用已授权的静默安装”，通过系统安装器手动确认。
 
-## 关键技术点
+- **Root** 可用于更新本体及写入 MaaMeow 的独立增量资源。更新前请退出正在执行的自动化任务。
+- **Shizuku** 需先启动服务，再在更新器设置里点“连接并授权 Shizuku”。授权后可通过短时用户服务提交已核验的安装包。通过 ADB 启动的 Shizuku 不拥有其他应用的私有目录权限。
+- **无障碍安装提示** 可在系统设置中手动开启。只在用户发起安装后提示核对，不读取界面、不模拟点击、不代替权限确认。无需为安装提示申请 Shizuku。
 
-- **MAAPAK v1 读写**：`PackFormat` / `PackWriter` / `PackIndexReader` 三个类实现了 header(96B)、
-  字符串池、文件/目录/子项表、按扩展名的 stored/deflate 与 16KB/64B/8B 对齐。
-- **App 内 su 的挂载命名空间**：在 KernelSU 上，从 App 里 `su -c` 看到的 `/data/data` 是被遮蔽的视图，
-  `mkdir -p` 会新建一个 root 所有的影子目录，写完「成功」但目标 App 看不到。
-  所有跨 App 的 root 文件操作都走 `nsenter -t 1 -m -- sh -c '…'` 进 init 命名空间。
-- **写入判定不能用 `ls`**：目标不存在时 `ls` 的报错文本里也含文件名，会造成「假成功」；
-  改用 `stat -c` 比对字节数，再读回比版本戳。
-- **下载加速**：借鉴 [Ghost-Downloader-3](https://github.com/XiaoYouChR/Ghost-Downloader-3) 的思路——
-  候选站点并发探测（只取 1 字节）、采样测吞吐后只对**实测快**的站点分块、
-  每块独立重试换站、已完成块不重下、分片直写不合并。
+首次安装核对发布摘要、包名和已知官方签名，更新还会核对现有签名与版本。若上游换签，请先核实，勿绕过验证。资源按 APK 内的 `assets/maa_base.pak` 生成 `maa_overlay.pak`，目前支持 MAAPAK v1。MaaEnd 的安卓资源随 APK 更新。
 
-## 构建
+## Windows
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
-```
+运行 `MaaPcHelper.exe`，添加程序路径或拖入快捷方式。先用“检查更新”查看变更，关闭游戏任务后再更新。程序支持记住多个实例、离线安装资源与同版本同步。更多用法见 [Windows 说明](windows/README.md)。
 
-需要 Android SDK（build-tools 34/35、platform android-34）与 JDK 8+。
+## 从源码构建
 
-**签名密钥不在仓库里**：把 keystore 放到项目根 `maafast.jks`，并在
-`maafast.keystore.properties`（已 gitignore）写 `pass=你的口令`，或设置环境变量 `MAAFAST_KS_PASS`。
-用自己的密钥构建出来的包与本仓库的 APK 签名不同，无法覆盖升级——这是预期行为。
+- **Android** 使用根目录的 `src/`、`res/` 和 `AndroidManifest.xml`。设置 ANDROID_SDK_ROOT，准备平台 34、Build Tools 34.0.0 和 35.0.0、JDK 17 或 21。以自己的签名库 `maafast.jks` 和环境变量 `MAAFAST_KS_PASS` 运行 `./build.ps1`。构建脚本按摘要校验 Maven Central 的四个 Shizuku 13.1.5 依赖。自签包无法覆盖其他签名的已安装版本。
+- **Linux** 运行 `python3 build-linux.py`。单文件输出为 `dist/maa-fast-linux.pyz`。测试用 `python3 -m unittest discover -s tests`。
+- **Windows** 在 Windows x64 的 .NET Framework 4.x 环境运行 `windows\build.cmd`。测试用 `windows\tests\run.cmd`，会创建临时测试窗口。
 
-已知构建坑（脚本里已处理）：aapt2 对中文路径不稳 → 在 ASCII 目录构建；`build.ps1` 含中文需 UTF-8 BOM；
-build-tools 34 的 d8 解析本工程类会 NPE → 用 35 的 d8.jar 直调；keytool 往 stderr 打提示会被当成致命错误。
+## 来源与许可
 
-## 使用
-
-1. 安装 `MAA秒更-1.2.1.apk`；
-2. 首次静默安装需要你在 KernelSU / SukiSU 里给本应用 root 授权（授权前会走系统安装器，需要点一次允许）；
-3. 打开后卡片显示「已装 → 最新」与「资源 本地 → 线上」：
-   - 本体落后：按钮是「一键更新到 x.x.x」（装完自动接着补资源）
-   - 本体最新、资源落后：按钮是「更新资源」
-   - 都最新：按钮是「打开应用」，长按可强制重装（修坏包）
-4. 底部「全部更新」按顺序处理两个应用与 MAA 的资源。
-
-## 限制
-
-- **资源更新需要 root**：`maa_overlay.pak` 只能写进 MAA 的应用私有目录。
-- 公共加速站单站吞吐在 3 MB/s 上下且波动大，速度上限取决于中转站，不是你的带宽。
-- 只支持 MAAPAK v1；上游若改格式需要重新对齐。
-- MaaEnd 的资源在 APK 的 `assets/pi.zip` 里，装完本体即完成，没有独立通道。
-
-## 许可证与出处
-
-本仓库以 **AGPL-3.0** 发布（见 `LICENSE`）。
-
-- MAAPAK v1 的二进制布局与打包规则对齐 [Aliothmoon/MAA-Meow](https://github.com/Aliothmoon/MAA-Meow)
-  （AGPL-3.0）的 `pack-format/PackFormat.kt` 与 `data/datasource/ResourcePackRepacker.kt`，
-  `PackFormat.java` / `PackWriter.java` / `PackIndexReader.java` 是其实践的 Java 移植。
-- 下载加速策略参考 [XiaoYouChR/Ghost-Downloader-3](https://github.com/XiaoYouChR/Ghost-Downloader-3)
-  （GPL-3.0）的 `features/github_pack`，为思路借鉴与独立实现。
-
-本项目是个人自用工具，与 MAA / MaaMeow / MaaEnd 官方无关；使用时请遵守相关游戏与社区的服务条款。
+本项目使用 [AGPL-3.0](LICENSE)。Android 资源格式实现依据 [MAA-Meow](https://github.com/Aliothmoon/MAA-Meow) 的 MAAPAK 结构，下载策略参考 [Ghost Downloader](https://github.com/XiaoYouChR/Ghost-Downloader-3)。Android 集成 [Shizuku API](https://github.com/RikkaApps/Shizuku-API)（Apache-2.0，见[依赖许可](docs/Shizuku-LICENSE)）。运行时下载的 [MAA](https://github.com/MaaAssistantArknights/MaaAssistantArknights)、[MaaResource](https://github.com/MaaAssistantArknights/MaaResource) 与 [MaaEnd](https://github.com/MaaEnd/MaaEnd) 各自适用上游许可证。

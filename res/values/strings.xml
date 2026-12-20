@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">MAA 秒更</string>
+    <string name="guide_name">MAA 秒更 · 安装提示</string>
+    <string name="guide_desc">仅在你手动发起更新后提示核对系统安装窗口。不会读取屏幕内容、自动点击或写入别的应用。</string>
 </resources>

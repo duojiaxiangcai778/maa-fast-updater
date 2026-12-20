@@ -13,4 +13,7 @@ dist/
 *.apk.part
 *.part
 *.merge
-F:/_maabuild
+
+work/
+__pycache__/
+*.pyc

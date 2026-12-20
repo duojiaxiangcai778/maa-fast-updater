@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/guide_desc"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:packageNames="com.android.packageinstaller,com.google.android.packageinstaller,com.miui.packageinstaller,com.android.permissioncontroller,com.google.android.permissioncontroller"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:canRetrieveWindowContent="false"
+    android:canPerformGestures="false"
+    android:notificationTimeout="150" />

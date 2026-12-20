@@ -55,7 +55,7 @@ public class RootInstaller {
         String copy = "cp -f '" + apkPath + "' '" + remote + "' && chmod 644 '" + remote + "'";
         String copyOut = exec(su, copy);
         if (copyOut == null) return "su 无法执行";
-        String out = exec(su, "pm install -r -d '" + remote + "'; echo __RC=$?; rm -f '" + remote + "'");
+        String out = exec(su, "pm install -r '" + remote + "'; echo __RC=$?; rm -f '" + remote + "'");
         if (out == null) return "执行 pm install 失败（su 不可用）";
         String lower = out.toLowerCase();
         boolean ok = out.contains("Success") || out.contains("__RC=0");

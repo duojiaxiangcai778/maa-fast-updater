@@ -1,7 +1,6 @@
 package com.jinjin.maafast;
 
 import android.app.Activity;
-import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
@@ -13,7 +12,6 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.provider.MediaStore;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -28,7 +26,6 @@ import android.widget.TextView;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.OutputStream;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
@@ -57,6 +54,27 @@ public class MainActivity extends Activity {
     private Switch silentSwitch;
     private TextView rootState;
     private Button allButton;
+    private TextView permissions;
+    private final rikka.shizuku.Shizuku.OnRequestPermissionResultListener shizResult =
+        (code,result) -> { if(code==703) ui.post(this::showPermissions); };
+    private final rikka.shizuku.Shizuku.OnBinderReceivedListener shizConnected = () -> ui.post(this::showPermissions);
+    private final rikka.shizuku.Shizuku.OnBinderDeadListener shizDead = () -> ui.post(this::showPermissions);
+    private void showPermissions() {
+        if(permissions==null || isDestroyed())return;
+        permissions.setText("Shizuku  " + ShizukuInstaller.status() + "\n安装提示  " +
+                (InstallGuide.enabled(this)?"已开启":"未开启，可选") +
+                "\n静默安装优先使用已授权的 Root，其次使用 Shizuku。普通 ADB 授权无法写入 MAA 私有资源。");
+    }
+    private void askShizuku() {
+        try {
+            if(!rikka.shizuku.Shizuku.pingBinder()){
+                Intent start=getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
+                if(start!=null) startActivity(start);
+                else android.widget.Toast.makeText(this,"请先安装并启动 Shizuku",android.widget.Toast.LENGTH_LONG).show();
+            } else if(!ShizukuInstaller.ready()) rikka.shizuku.Shizuku.requestPermission(703);
+            else showPermissions();
+        } catch(Exception ex){ android.widget.Toast.makeText(this,"请先在 Shizuku 中启动服务并授权",android.widget.Toast.LENGTH_LONG).show(); }
+    }
     private volatile boolean runningAll;
 
     @Override
@@ -64,6 +82,9 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("cfg", MODE_PRIVATE);
         setContentView(buildRoot());
+        rikka.shizuku.Shizuku.addRequestPermissionResultListener(shizResult);
+        rikka.shizuku.Shizuku.addBinderReceivedListenerSticky(shizConnected);
+        rikka.shizuku.Shizuku.addBinderDeadListener(shizDead);
         detectRootAsync();
         checkAll();
     }
@@ -71,6 +92,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        showPermissions();
         // 装完回来刷新已装版本；若刚从系统安装器返回，复位卡片并重新检测
         boolean needRecheck = false;
         for (Card c : cards) {
@@ -85,6 +107,9 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        rikka.shizuku.Shizuku.removeRequestPermissionResultListener(shizResult);
+        rikka.shizuku.Shizuku.removeBinderReceivedListener(shizConnected);
+        rikka.shizuku.Shizuku.removeBinderDeadListener(shizDead);
         super.onDestroy();
         pool.shutdownNow();
     }
@@ -130,7 +155,7 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("GitHub 加速下载 · root 静默安装 · 一次点完");
+        subtitle.setText("本体与资源更新 · Root / Shizuku / 手动安装");
         subtitle.setTextColor(SUB);
         subtitle.setTextSize(12);
         subtitle.setPadding(0, dp(4), 0, dp(16));
@@ -321,7 +346,7 @@ public class MainActivity extends Activity {
         LinearLayout swText = new LinearLayout(this);
         swText.setOrientation(LinearLayout.VERTICAL);
         TextView swTitle = new TextView(this);
-        swTitle.setText("root 静默安装");
+        swTitle.setText("优先使用已授权的静默安装");
         swTitle.setTextColor(TEXT);
         swTitle.setTextSize(13);
         swText.addView(swTitle);
@@ -366,6 +391,20 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, dp(42));
         rlp.topMargin = dp(10);
         box.addView(rootBtn, rlp);
+        permissions=new TextView(this);
+        permissions.setTextColor(SUB); permissions.setTextSize(12);
+        permissions.setPadding(0,dp(12),0,dp(4)); permissions.setLineSpacing(dp(2),1);
+        box.addView(permissions);
+        Button sh=new Button(this); sh.setText("连接并授权 Shizuku"); sh.setAllCaps(false);
+        sh.setTextColor(TEXT);sh.setBackground(roundStroke(CARD2,0xFF33404F,11));
+        sh.setOnClickListener(v -> askShizuku());box.addView(sh,rlp);
+        Button ac=new Button(this);ac.setText("手动开启无障碍安装提示");ac.setTextColor(TEXT);
+        ac.setBackground(roundStroke(CARD2,0xFF33404F,11));
+        ac.setOnClickListener(v -> {
+            try {startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));}
+            catch(Exception ignored){android.widget.Toast.makeText(this,"请在设置的无障碍服务中打开 MAA 秒更",android.widget.Toast.LENGTH_LONG).show();}
+        });
+        box.addView(ac,rlp);
 
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -415,7 +454,7 @@ public class MainActivity extends Activity {
             boolean ok = RootInstaller.available();
             ui.post(() -> {
                 if (rootState != null) {
-                    rootState.setText(ok ? "root 可用，安装无需点确认" : "root 不可用，将调用系统安装器");
+                    rootState.setText(ok ? "root 可用，安装无需点确认" : "未取得 Root，可用 Shizuku 或手动确认");
                     rootState.setTextColor(ok ? OK : WARN);
                 }
             });
@@ -551,7 +590,7 @@ public class MainActivity extends Activity {
         c.badge.setTextColor(OK);
         c.action.setText("打开应用");
         c.action.setBackground(round(ACCENT, 13));
-        c.status.setText("本体和资源都是最新");
+        c.status.setText("meow".equals(c.target.kind) && !c.resKnown ? "本体已是最新，资源版本尚未确认" : "本体和资源都是最新");
     }
 
     private void onAction(Card c) {
@@ -565,7 +604,7 @@ public class MainActivity extends Activity {
         }
         boolean bodyOutdated = c.installed
                 && Release.compare(c.release.version, c.installedVersion) > 0;
-        if (!bodyOutdated && ("meow".equals(c.target.kind) || c.resNeeds)) {
+        if (c.installed && !bodyOutdated && ("meow".equals(c.target.kind) || c.resNeeds)) {
             startResourceUpdate(c);
             return;
         }
@@ -639,6 +678,13 @@ public class MainActivity extends Activity {
     }
 
     private void startResourceUpdate(Card c) {
+        if(!RootInstaller.available()){
+            c.state=Card.DONE; c.status.setTextColor(WARN);
+            c.status.setText("独立资源需要 Root。可打开 MaaMeow，使用应用内资源更新。");
+            c.action.setText("打开应用"); c.action.setEnabled(true); c.action.setAlpha(1f);
+
+            return;
+        }
         final String accel = accel();
         ui.post(() -> {
             c.state = Card.DOWNLOADING;
@@ -729,8 +775,8 @@ public class MainActivity extends Activity {
         });
         pool.submit(() -> {
             try {
-                File dir = getExternalFilesDir("dl");
-                if (dir == null) dir = getCacheDir();
+                File dir = new File(getCacheDir(), "verified-apks");
+                if(!dir.isDirectory() && !dir.mkdirs()) throw new Exception("无法创建应用下载目录");
                 File dest = new File(dir, c.release.assetName);
                 File ok = null;
                 if (dest.exists() && c.release.size > 0 && dest.length() == c.release.size) {
@@ -766,12 +812,16 @@ public class MainActivity extends Activity {
                     c.status.setText("校验安装包…");
                 });
                 verify(c, apk);
-                ui.post(() -> c.status.setText(silent && RootInstaller.available()
-                        ? "校验通过，正在静默安装…" : "校验通过，正在调起安装器…"));
-                if (silent && RootInstaller.available()) {
+                boolean root=silent && RootInstaller.available();
+                boolean shiz=silent && !root && ShizukuInstaller.ready();
+                ui.post(() -> c.status.setText(root ? "正在通过 Root 安装…" : shiz ? "正在通过 Shizuku 安装…" : "请手动确认系统安装…"));
+                if (root) {
                     String err = RootInstaller.install(apk.getAbsolutePath());
                     if (err != null) throw new Exception(err);
+                } else if(shiz) {
+                    ShizukuInstaller.install(this,apk,c.target.pkg);
                 } else {
+                    InstallGuide.arm();
                     c.waitingInstaller = true;
                     systemInstall(apk);
                     ui.post(() -> c.status.setText("已交给系统安装器，装完回到这里会自动刷新"));
@@ -799,7 +849,7 @@ public class MainActivity extends Activity {
         refreshInstalled(c);
         c.state = Card.DONE;
         c.status.setTextColor(OK);
-        c.status.setText("更新完成：" + c.installedVersion + "（安装包留在下载目录，可删）");
+        c.status.setText("更新完成：" + c.installedVersion + "（安装包位于本应用缓存中）");
         c.badge.setText("已最新");
         c.badge.setTextColor(OK);
         c.action.setEnabled(true);
@@ -807,7 +857,7 @@ public class MainActivity extends Activity {
         c.action.setText("打开应用");
         c.action.setBackground(round(OK, 13));
         // 本体装完 → MAA 的资源增量层还要单独补一次（资源不随 APK 走）
-        if ("meow".equals(c.target.kind) && !runningAll) {
+        if ("meow".equals(c.target.kind) && !runningAll && RootInstaller.available()) {
             c.status.setText("本体已更新，接着补资源…");
             ui.postDelayed(() -> startResourceUpdate(c), 1500);
             return;
@@ -819,9 +869,24 @@ public class MainActivity extends Activity {
         PackageManager pm = getPackageManager();
         PackageInfo arc = pm.getPackageArchiveInfo(apk.getAbsolutePath(),
                 PackageManager.GET_SIGNING_CERTIFICATES);
+        if (c.release.digest != null && c.release.digest.matches("sha256:[0-9a-fA-F]{64}")) {
+            MessageDigest sum=MessageDigest.getInstance("SHA-256");
+            try(FileInputStream in=new FileInputStream(apk)){
+                byte[] buf=new byte[65536];int n;while((n=in.read(buf))>0)sum.update(buf,0,n);
+            }
+            StringBuilder hex=new StringBuilder("sha256:");
+            for(byte x:sum.digest())hex.append(String.format(Locale.ROOT,"%02x",x&255));
+            if(!hex.toString().equalsIgnoreCase(c.release.digest))throw new Exception("官方发布摘要不一致，已停止安装");
+        } else if(!c.installed) throw new Exception("首次安装缺少官方 SHA-256，请改用官方发布页");
         if (arc == null) throw new Exception("安装包无法解析，可能下载不完整");
         if (!c.target.pkg.equals(arc.packageName)) {
             throw new Exception("包名不符：" + arc.packageName);
+        }
+        if (!c.installed) {
+            String expected="meow".equals(c.target.kind)
+                    ? "09bf3f06e609e6a90a03213d688ae30f5ed17b57a1a28de31d502241b49b1ebe"
+                    : "76c75d2c5d5e74d6dddabe4436bf6e13d8884ce530c0b906ed3bf2dfcacb9216";
+            if(!expected.equals(certSha256(arc))) throw new Exception("首次安装签名与已验证官方版本不同，请核实发布来源");
         }
         if (c.installed && arc.getLongVersionCode() < c.installedCode) {
             throw new Exception("版本回退，" + arc.getLongVersionCode() + " < " + c.installedCode);
@@ -829,7 +894,7 @@ public class MainActivity extends Activity {
         if (c.installed) {
             String a = certSha256(arc);
             String b = installedCertSha256(c.target.pkg);
-            if (a != null && b != null && !a.equals(b)) {
+            if (a == null || b == null || !a.equals(b)) {
                 throw new Exception("签名与已装版本不一致");
             }
         }
@@ -859,34 +924,8 @@ public class MainActivity extends Activity {
     }
 
     private void systemInstall(File apk) throws Exception {
-        String name = apk.getName().replace(".apk", "") + "-install.apk";
-        ContentValues cv = new ContentValues();
-        cv.put(MediaStore.Downloads.DISPLAY_NAME, name);
-        cv.put(MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive");
-        cv.put(MediaStore.Downloads.RELATIVE_PATH, "Download/MAA秒更");
-        cv.put(MediaStore.Downloads.IS_PENDING, 1);
-        Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
-        if (uri == null) throw new Exception("无法写入下载目录");
-        OutputStream out = getContentResolver().openOutputStream(uri);
-        FileInputStream in = new FileInputStream(apk);
-        try {
-            byte[] buf = new byte[64 * 1024];
-            int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-        } finally {
-            try {
-                in.close();
-            } catch (Exception ignored) {
-            }
-            try {
-                out.close();
-            } catch (Exception ignored) {
-            }
-        }
-        cv.clear();
-        cv.put(MediaStore.Downloads.IS_PENDING, 0);
-        getContentResolver().update(uri, cv, null, null);
-
+        Uri uri = new Uri.Builder().scheme("content").authority(getPackageName()+".packages")
+                .appendPath(apk.getName()).build();
         Intent i = new Intent(Intent.ACTION_VIEW);
         i.setDataAndType(uri, "application/vnd.android.package-archive");
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -935,7 +974,7 @@ public class MainActivity extends Activity {
             }
             // 本体都处理完，再补 MAA 的增量资源
             for (Card c : cards) {
-                if (!"meow".equals(c.target.kind) || !c.installed) continue;
+                if (!"meow".equals(c.target.kind) || !c.installed || !RootInstaller.available()) continue;
                 if (c.state == Card.ERROR) continue;
                 ui.post(() -> startResourceUpdate(c));
                 waitCard(c, 20 * 60 * 1000L);

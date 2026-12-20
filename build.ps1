@@ -1,13 +1,13 @@
-﻿$ErrorActionPreference = 'Continue'
-# 源目录含中文，aapt2 对非 ASCII 路径不稳，统一切到 ASCII 工作目录构建
-$srcRoot = 'F:\【AI项目】\MAA秒更'
-$root    = 'F:\_maabuild'
-$sdk     = 'F:\android-sdk'
+$ErrorActionPreference = 'Continue'
+# 仅在本项目内部构建。aapt2 的源路径使用相对路径，兼容中文项目目录。
+$srcRoot = $PSScriptRoot
+$root = Join-Path $srcRoot ('work\maa-' + [guid]::NewGuid().ToString('N'))
+
+$sdk = if ($env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT } elseif ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
 $bt      = Join-Path $sdk 'build-tools\34.0.0'
 $androidJar = Join-Path $sdk 'platforms\android-34\android.jar'
 $build   = Join-Path $root 'build'
 
-Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $build | Out-Null
 Copy-Item (Join-Path $srcRoot 'src') $root -Recurse -Force
 Copy-Item (Join-Path $srcRoot 'res') $root -Recurse -Force
@@ -48,27 +48,52 @@ if (-not (Test-Path $iconPath)) {
 } else { Write-Host '[0/6] icon reused' }
 
 # ---------- 1. compile resources ----------
-& (Join-Path $bt 'aapt2.exe') compile --dir (Join-Path $root 'res') -o (Join-Path $build 'res.zip')
+Push-Location -LiteralPath $root
+try {
+& (Join-Path $bt 'aapt2.exe') compile --dir 'res' -o 'build\res.zip'
 if ($LASTEXITCODE -ne 0) { throw 'aapt2 compile failed' }
 Write-Host '[1/6] resources compiled'
 
 # ---------- 2. link ----------
 & (Join-Path $bt 'aapt2.exe') link `
-    -o (Join-Path $build 'base.apk') `
+    -o 'build\base.apk' `
     -I $androidJar `
-    --manifest (Join-Path $root 'AndroidManifest.xml') `
+    --manifest 'AndroidManifest.xml' `
     --min-sdk-version 28 --target-sdk-version 34 `
-    --version-code 5 --version-name 1.2.1 `
+    --version-code 6 --version-name 1.3.0 `
     --auto-add-overlay `
-    (Join-Path $build 'res.zip')
+    'build\res.zip'
 if ($LASTEXITCODE -ne 0) { throw 'aapt2 link failed' }
 Write-Host '[2/6] manifest linked'
+} finally { Pop-Location }
 
+# Official Shizuku libraries from Maven Central, pinned to the verified release.
+$shizuku = @{
+    api = '4def9bde498ef8626614c2fc5db9af4749c86f16f6c33e3f5658d35e70bab59b'
+    provider = 'b0f18cd9812464ec171c53cac93a819fe411718a3965c311f01eb4de265381b3'
+    aidl = '33fe7191cdd69fcb66d649264f3b0c47acb2f3d6343afc05b98dbbff6f221963'
+    shared = '4659642c9339be0a26e9c65bb8648f7ad6d8f4a465f557993ccbc78802381635'
+}
+$libDir=Join-Path $srcRoot 'work'
+$depJars=@()
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+foreach($id in $shizuku.Keys) {
+    $aar=Join-Path $libDir ($id+'.aar')
+    if(-not (Test-Path -LiteralPath $aar)){
+        Invoke-WebRequest -UseBasicParsing -Uri "https://repo.maven.apache.org/maven2/dev/rikka/shizuku/$id/13.1.5/$id-13.1.5.aar" -OutFile $aar -ErrorAction Stop
+    }
+    if((Get-FileHash -LiteralPath $aar -Algorithm SHA256).Hash -ne $shizuku[$id]){throw "Invalid dependency digest: $id"}
+    $dest=Join-Path $build ($id+'.jar')
+    $archive=[IO.Compression.ZipFile]::OpenRead($aar)
+    try{[IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry('classes.jar'),$dest,$true)}finally{$archive.Dispose()}
+    $depJars+=$dest
+}
+$javaCp=(@($androidJar)+$depJars) -join ';'
 # ---------- 3. javac ----------
 $classes = Join-Path $build 'classes'
 New-Item -ItemType Directory -Force -Path $classes | Out-Null
 $srcs = Get-ChildItem (Join-Path $root 'src') -Recurse -Filter *.java | ForEach-Object { $_.FullName }
-& javac --release 8 -classpath $androidJar -encoding UTF-8 -nowarn -d $classes @srcs 2>&1 | ForEach-Object { Write-Host $_ }
+& javac --release 8 -classpath $javaCp -encoding UTF-8 -nowarn -d $classes @srcs 2>&1 | ForEach-Object { Write-Host $_ }
 if ($LASTEXITCODE -ne 0) { throw 'javac failed' }
 Write-Host "[3/6] java compiled ($($srcs.Count) files)"
 
@@ -78,7 +103,7 @@ $jar = Join-Path $build 'classes.jar'
 $dexOut = Join-Path $build 'dex'
 New-Item -ItemType Directory -Force -Path $dexOut | Out-Null
 $d8jar = Join-Path $sdk 'build-tools\35.0.0\lib\d8.jar'
-& java -cp $d8jar com.android.tools.r8.D8 --release --min-api 28 --lib $androidJar --output $dexOut $jar 2>&1 | ForEach-Object { Write-Host $_ }
+& java -cp $d8jar com.android.tools.r8.D8 --release --min-api 28 --lib $androidJar --output $dexOut $jar @depJars 2>&1 | ForEach-Object { Write-Host $_ }
 if ($LASTEXITCODE -ne 0) { throw 'd8 failed' }
 if (-not (Test-Path (Join-Path $dexOut 'classes.dex'))) { throw 'd8 produced no classes.dex' }
 Write-Host '[4/6] dex built'
@@ -118,12 +143,17 @@ if (-not (Test-Path $ks)) {
     if ($LASTEXITCODE -ne 0) { throw 'keytool failed' }
     Write-Host '      keystore created'
 }
-$out = Join-Path $srcRoot 'MAA秒更-1.2.1.apk'
+$release = Join-Path $srcRoot 'dist'
+[void][IO.Directory]::CreateDirectory($release)
+$out = Join-Path $release 'MAA秒更-1.3.0.apk'
+$env:MAAFAST_SIGNING_PASS=$ksPass
 & (Join-Path $bt 'apksigner.bat') sign `
-    --ks $ks --ks-pass "pass:$ksPass" --key-pass "pass:$ksPass" `
+    --ks $ks --ks-pass env:MAAFAST_SIGNING_PASS --key-pass env:MAAFAST_SIGNING_PASS `
     --min-sdk-version 28 --v1-signing-enabled true --v2-signing-enabled true `
     --out $out (Join-Path $build 'aligned.apk') 2>&1 | ForEach-Object { Write-Host $_ }
-if ($LASTEXITCODE -ne 0) { throw 'apksigner failed' }
+$signExit=$LASTEXITCODE
+$env:MAAFAST_SIGNING_PASS=$null
+if ($signExit -ne 0) { throw 'apksigner failed' }
 
 & (Join-Path $bt 'apksigner.bat') verify --print-certs $out 2>&1 | Select-Object -First 4 | ForEach-Object { Write-Host $_ }
 $size = [math]::Round((Get-Item $out).Length / 1KB, 1)
