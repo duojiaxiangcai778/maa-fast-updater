@@ -16,8 +16,8 @@ class LinuxUpdater(unittest.TestCase):
 
     def test_checksum(self):
         fn=api['verify_asset']
-        if api['ARCH'] not in ('aarch64','x86_64'): self.skipTest('unsupported host')
-        with tempfile.TemporaryDirectory() as td:
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as td, patch.dict(fn.__globals__, {'ARCH':'aarch64'}):
             p=Path(td)/'sample';p.write_bytes(b'good')
             info=dict(tag='v1.0',size=4,sha=hashlib.sha256(b'good').hexdigest(),name=api['filename']('maa','v1.0'))
             fn(p,info,'maa')
@@ -68,3 +68,46 @@ class MeowDelta(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             m["commit"](blob, Path(d))
             self.assertEqual((Path(d)/"files/maa/ro/maa_overlay.pak").read_bytes(),blob)
+
+
+class StartupTests(unittest.TestCase):
+    def test_bounded_launch_log(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"XDG_STATE_HOME": td}):
+            api["launch_event"]("start")
+            api["launch_event"]("mapped")
+            p = Path(td)/"maa-fast-updater/startup.log"
+            self.assertEqual(len(p.read_text().splitlines()), 2)
+            p.write_bytes(b"X"*70000)
+            api["launch_event"]("reactivate")
+            self.assertLess(p.stat().st_size, 100)
+            self.assertIn("reactivate", p.read_text())
+
+    def test_second_activation_reuses_window(self):
+        import sys, types
+        from unittest.mock import Mock, patch
+        window = Mock()
+        class App:
+            def __init__(self, **kwargs):
+                self.flags = kwargs["flags"]
+            def get_active_window(self):
+                return None
+            def get_windows(self):
+                return [window]
+            def run(self, args):
+                self.do_activate()
+                return self.flags
+        repo = types.ModuleType("gi.repository")
+        repo.Gtk = types.SimpleNamespace(Application=App)
+        repo.GLib = Mock()
+        repo.Gdk = Mock()
+        repo.Gio = types.SimpleNamespace(ApplicationFlags=int)
+        gi = types.ModuleType("gi")
+        gi.require_version = Mock()
+        with tempfile.TemporaryDirectory() as td, patch.dict(sys.modules, {"gi": gi, "gi.repository": repo}), \
+             patch.dict(os.environ, {"XDG_STATE_HOME": td, "XDG_CURRENT_DESKTOP": "Denial"}):
+            os.environ.pop("GSK_RENDERER", None)
+            self.assertEqual(api["gui"](), 0)
+            self.assertEqual(os.environ["GSK_RENDERER"], "cairo")
+            window.unminimize.assert_called_once()
+            window.present.assert_called_once()

@@ -5,7 +5,7 @@
 | 使用环境 | 下载文件 | 能更新什么 |
 | --- | --- | --- |
 | Android 9 及以上 | [MAA-fast-updater-1.3.0.apk](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.3.0/MAA-fast-updater-1.3.0.apk) | MaaMeow、MaaEnd 的 APK，以及获得 Root 后的 MaaMeow 资源 |
-| Linux ARM64 或 x86-64 | [maa-fast-linux.pyz](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.3.1/maa-fast-linux.pyz) | Linux 原生包、原生 MAA 资源，或通过 Droidloom 管理 APK 与 MaaMeow 独立资源 |
+| Linux ARM64 或 x86-64 | [maa-fast-linux.pyz](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.3.2/maa-fast-linux.pyz) | Linux 原生包、原生 MAA 资源，或通过 Droidloom 管理 APK 与 MaaMeow 独立资源 |
 | Windows x64 | [MaaPcHelper.exe](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.3.0/MaaPcHelper.exe) | 多份原生助手、记住路径、离线资源、本机同步和 MaaEnd 稳定版或测试版 |
 
 ## Linux
@@ -28,6 +28,10 @@ python3 maa-fast-linux.pyz status
 ```
 
 离线安装示例为 `python3 maa-fast-linux.pyz install meow --offline MaaMeow-v0.30.2-arm64-v8a.apk`。只接受内置清单记录的版本、原始文件名、架构、长度和 SHA-256。在线本体更新按 GitHub 官方 Release 摘要复核。资源通过官方 MaaResource 的 HTTPS 地址获取，在暂存目录校验和合并，拒绝版本回退与目录穿越。
+
+## 启动诊断
+
+Linux 1.3.2 在 Denial 或装有 Droidloom 的桌面上默认使用 GTK 的 Cairo 渲染。再次启动时唤回已有窗口。启动、窗口显示和再次激活的简要记录位于 `~/.local/state/maa-fast-updater/startup.log`，遵循 XDG_STATE_HOME。日志不收集下载地址和账户信息。这是针对移动桌面的兼容性调整，仍需在目标平板验证。
 
 ## Android
 

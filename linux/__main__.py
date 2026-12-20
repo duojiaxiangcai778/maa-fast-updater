@@ -5,7 +5,7 @@ import argparse, contextlib, hashlib, json, os, platform, re, shutil, stat
 import subprocess, sys, tarfile, tempfile, threading, time, urllib.request, urllib.parse, zipfile
 from pathlib import Path, PurePosixPath
 
-VERSION = "1.3.1"
+VERSION = "1.3.2"
 BASE = Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share") / "maa-fast-updater"
 ARCH = {"amd64": "x86_64", "arm64": "aarch64"}.get(platform.machine().lower(),platform.machine().lower())
 PROJECTS = {"maa": ("MAA 明日方舟", "MaaAssistantArknights/MaaAssistantArknights", "MAA"),
@@ -281,21 +281,53 @@ def run(k,action,progress=print,offline=None):
         progress("正在通过 Droidloom 安装 APK")
         return install_android(k,p,info)
 
+def launch_event(message):
+    # Keep only bounded startup diagnostics. Do not record command lines or URLs.
+    try:
+        logdir = Path(os.getenv("XDG_STATE_HOME") or Path.home()/".local/state")/"maa-fast-updater"
+        logdir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = logdir/"startup.log"
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+        with os.fdopen(os.open(path, flags, 0o600), "a", encoding="utf8") as log:
+            if os.fstat(log.fileno()).st_size > 65536:
+                log.truncate(0)
+            log.write(time.strftime("%Y-%m-%d %H:%M:%S ") + message + "\n")
+    except OSError:
+        pass
+
 def gui():
+    if shutil.which("droidloomctl") or "denial" in os.getenv("XDG_CURRENT_DESKTOP", "").lower():
+        os.environ.setdefault("GSK_RENDERER", "cairo")
+    launch_event("start renderer=" + os.getenv("GSK_RENDERER", "auto")[:20])
     try:
         import gi
         gi.require_version("Gtk","4.0")
         from gi.repository import Gtk, GLib, Gio, Gdk
     except (ImportError,ValueError):
+        launch_event("GTK 4 unavailable")
         print("图形界面需要 GTK 4 和 PyGObject，也可使用 --help 中的命令。",file=sys.stderr)
         return 2
     class Updater(Gtk.Application):
         def __init__(self):
-            super().__init__(application_id="com.jinjin.MaaFast",flags=Gio.ApplicationFlags.NON_UNIQUE)
+            super().__init__(application_id="com.jinjin.MaaFast",flags=Gio.ApplicationFlags(0))
             self.busy=False
         def do_activate(self):
-            if self.get_active_window():
-                self.get_active_window().present();return
+            try:
+                self.show_main()
+            except Exception as exc:
+                import traceback
+                frames = traceback.extract_tb(exc.__traceback__)
+                launch_event("activation failed " + type(exc).__name__ + " at " +
+                             ",".join(frame.name + "@" + str(frame.lineno) for frame in frames[-4:]))
+                self.quit()
+                raise
+        def show_main(self):
+            existing = self.get_active_window() or next(iter(self.get_windows()), None)
+            if existing:
+                launch_event("reactivate")
+                existing.unminimize()
+                existing.present()
+                return
             self.win=Gtk.ApplicationWindow(application=self,title="MAA 秒更")
             self.win.set_default_size(840,590)
             self.win.connect("close-request",self.closing)
@@ -328,7 +360,9 @@ def gui():
             self.status.set_selectable(True);box.append(self.status)
             self.bar=Gtk.ProgressBar();self.bar.set_visible(False);box.append(self.bar)
             self.hint=self.label("","maasub",True);box.append(self.hint)
-            self.change();self.win.present()
+            self.win.connect("map", lambda *_: launch_event("mapped"))
+            self.change()
+            self.win.present()
         def label(self,text,cls,expand=False):
             t=Gtk.Label(label=text,xalign=0);t.set_wrap(True);t.set_hexpand(expand);t.add_css_class(cls);return t
         def closing(self,*_):
@@ -370,6 +404,8 @@ def gui():
                 except Exception as exc:t="操作未完成 · "+str(exc)[:250]
                 GLib.idle_add(finish,t)
             threading.Thread(target=work,daemon=False).start()
+    GLib.set_prgname("maa-fast-linux")
+    GLib.set_application_name("MAA 秒更")
     return Updater().run([sys.argv[0]])
 
 def main():
