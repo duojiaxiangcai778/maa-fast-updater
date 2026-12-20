@@ -111,3 +111,92 @@ class StartupTests(unittest.TestCase):
             self.assertEqual(os.environ["GSK_RENDERER"], "cairo")
             window.unminimize.assert_called_once()
             window.present.assert_called_once()
+
+class TransferTests(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import patch
+        self.m = api["transfer"]
+        self.patch = patch
+        p = patch.object(self.m.time, "sleep")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def response(self, data, status=200, hdr=None):
+        r = io.BytesIO(data)
+        r.headers = hdr or {}
+        r.status = status
+        return r
+
+    def test_timeout_then_official_tag(self):
+        m = self.m
+        r = self.response(b"")
+        r.geturl = lambda: "https://github.com/owner/app/releases/tag/v1.0"
+        item = {"tag":"v1.0","name":"test.apk","size":2,"sha":"a"*64}
+        with self.patch.object(m, "request", side_effect=[TimeoutError(), r]) as req:
+            info = m.release("owner/app", lambda v:"test.apk", [item], lambda t:None)
+            self.assertEqual(info["sha"],item["sha"])
+            self.assertEqual(req.call_count,2)
+
+    def test_reject_bad_cert_and_redirect(self):
+        m = self.m
+        with self.patch.object(m,"request",side_effect=m.urllib.error.URLError(m.ssl.SSLCertVerificationError())) as req:
+            with self.assertRaisesRegex(ValueError,"证书"):
+                m.release("owner/app",str,[],lambda t:None)
+            self.assertEqual(req.call_count,1)
+        for u in ("http://github.com/test","https://github.com.example.org/x","https://user@github.com/x"):
+            self.assertFalse(m.official_url(u))
+
+    def test_resume_restart_or_bad_range(self):
+        m = self.m
+        for status,hdr,content,valid in ((206,{"Content-Range":"bytes 2-3/4"},b"cd",True),
+                                           (200,{},b"abcd",True),
+                                           (206,{"Content-Range":"bytes 1-2/4"},b"bc",False)):
+            r1=self.response(b"ab")
+            r2=self.response(content,status,hdr)
+            with tempfile.TemporaryDirectory() as td, self.patch.object(m,"request",side_effect=[r1,r2]) as req:
+                p=Path(td)/"file"
+                call=lambda:m.download("https://github.com/test",p,lambda t:None,4,expected=4)
+                if valid:
+                    call()
+                    self.assertEqual(p.read_bytes(),b"abcd")
+                else:
+                    with self.assertRaisesRegex(ValueError,"续传位置"):call()
+                self.assertEqual(req.call_args.kwargs["extra"]["Range"],"bytes=2-")
+
+    def test_fallback_discards_corrupt_mirror(self):
+        m=self.m
+        info={"url":"https://github.com/a/b/releases/download/v1/a.apk","size":16777216,"sha":"0"*64}
+        with tempfile.TemporaryDirectory() as td, self.patch.object(m,"_segment",return_value=b"bad"), \
+             self.patch.object(m,"download") as official:
+            dest=Path(td)/"app"
+            m.package(info,dest,lambda t:None)
+            self.assertFalse(dest.exists())
+            official.assert_called_once()
+
+    def test_current_install_no_download(self):
+        from contextlib import nullcontext
+        from unittest.mock import Mock
+        run = api["run"]
+        with self.patch.dict(run.__globals__,{"workspace":lambda:nullcontext(None),
+                "installed_tag":lambda k:"v1.2.3","latest":lambda k,p:{"tag":"v1.2.3"}}), \
+             self.patch.object(self.m,"package") as dl:
+            self.assertIn("无需下载",run("meow","install",lambda t:None))
+            dl.assert_not_called()
+        self.assertIn("跳过降级",api["version_state"]("v2.0","v1.9"))
+        self.assertIsNone(api["version_state"]("v1.1","v1.2"))
+
+    def test_unrelated_adb_never_queried(self):
+        from unittest.mock import Mock
+        g=api["android_version"].__globals__
+        with self.patch.object(g["shutil"],"which",return_value="/bin/adb"), \
+             self.patch.object(g["subprocess"],"run",return_value=Mock(stdout=b"other device product:phone model:X\n")) as cmd:
+            self.assertIsNone(api["android_version"]("meow"))
+            self.assertEqual(cmd.call_count,1)
+
+    def test_install_response_checked(self):
+        from unittest.mock import Mock
+        g=api["install_android"].__globals__
+        with self.patch.object(g["shutil"],"which",return_value="droidloomctl"), \
+             self.patch.object(g["subprocess"],"run",return_value=Mock(stdout=b'{"ok":false}',returncode=0)):
+            with self.assertRaisesRegex(RuntimeError,"未确认安装成功"):
+                api["install_android"]("meow","a.apk",{"tag":"v1.2"})

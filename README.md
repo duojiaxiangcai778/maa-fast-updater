@@ -5,14 +5,18 @@
 | 使用环境 | 下载文件 | 能更新什么 |
 | --- | --- | --- |
 | Android 9 及以上 | [MAA-fast-updater-1.3.0.apk](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.3.0/MAA-fast-updater-1.3.0.apk) | MaaMeow、MaaEnd 的 APK，以及获得 Root 后的 MaaMeow 资源 |
-| Linux ARM64 或 x86-64 | [maa-fast-linux.pyz](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.3.2/maa-fast-linux.pyz) | Linux 原生包、原生 MAA 资源，或通过 Droidloom 管理 APK 与 MaaMeow 独立资源 |
+| Linux ARM64 或 x86-64 | [maa-fast-linux.pyz](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.3.3/maa-fast-linux.pyz) | Linux 原生包、原生 MAA 资源，或通过 Droidloom 管理 APK 与 MaaMeow 独立资源 |
 | Windows x64 | [MaaPcHelper.exe](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.3.0/MaaPcHelper.exe) | 多份原生助手、记住路径、离线资源、本机同步和 MaaEnd 稳定版或测试版 |
 
 ## Linux
 
 用普通用户运行 `python3 maa-fast-linux.pyz`。需要 Python 3.10 以上，图形界面还需 GTK 4 和 PyGObject。Fedora 可用 `sudo dnf install python3-gobject gtk4`。命令行无需图形库。
 
-安装了 Droidloom 的平板默认显示安卓选项。它调用 `droidloomctl install` 更新相同签名的独立 APK。APK 中的资源随整包更新。Linux 1.3.1 可直接更新 MaaMeow 独立资源。先退出 MaaMeow，在「Droidloom 安卓」里点「更新资源」。通过 Linux 的 pkexec 授权一次后，更新器核对当前用户的 Droidloom 存储、安卓包名和 UID，降至该应用身份再处理官方 ZIP，按内置基线生成增量并原子替换。无需安卓 Root。仅支持标准数据目录、单用户 0 和 MAAPAK v1，不支持带删除标记的旧增量。资源未变时不写入。需要可用的 PolicyKit 图形授权代理。
+安装了 Droidloom 的平板默认显示安卓选项。它调用 `droidloomctl install` 更新相同签名的独立 APK。APK 中的资源随整包更新。Linux 1.3.1 可直接更新 MaaMeow 独立资源。先退出 MaaMeow，在「安卓助手（Droidloom）」里点「更新资源」。通过 Linux 的 pkexec 授权一次后，更新器核对当前用户的 Droidloom 存储、安卓包名和 UID，降至该应用身份再处理官方 ZIP，按内置基线生成增量并原子替换。无需安卓 Root。仅支持标准数据目录、单用户 0 和 MAAPAK v1，不支持带删除标记的旧增量。资源未变时不写入。需要可用的 PolicyKit 图形授权代理。
+
+Linux 1.3.3 会在版本查询超时后重新连接 GitHub，先尝试官方发布页，再按需查询官方 API。系统已有 ADB 连接且能唯一识别 Droidloom 时，可读取两个助手的本机版本。同版免下载，明确较新的数字版本不会被在线降级。未查到本机版本时会明确提示。
+
+大于等于 16 MiB 且有官方 SHA-256 的公开本体包默认从 gh-proxy.org 和 gh-proxy.com 分段获取。加速站会看到请求方 IP 与公开包名。分段失败或摘要不符时，丢弃加速结果，回到 GitHub 官方下载。官方连接中断可在本次操作内尝试续传。版本信息和独立资源只走 GitHub 官方地址。
 
 选择 Linux 原生时，使用上游原生发布包。MAA 包含命令行程序、核心库和资源。MaaEnd 保留官方运行包结构。默认只管理 `~/.local/share/maa-fast-updater/` 下由本工具创建的副本，支持 XDG_DATA_HOME。不要在目标正在运行时更新。已有配置、用户目录和较新的独立资源会被保留。首次安装不覆盖同名的外部目录。
 
@@ -31,7 +35,7 @@ python3 maa-fast-linux.pyz status
 
 ## 启动诊断
 
-Linux 1.3.2 在 Denial 或装有 Droidloom 的桌面上默认使用 GTK 的 Cairo 渲染。再次启动时唤回已有窗口。启动、窗口显示和再次激活的简要记录位于 `~/.local/state/maa-fast-updater/startup.log`，遵循 XDG_STATE_HOME。日志不收集下载地址和账户信息。这是针对移动桌面的兼容性调整，仍需在目标平板验证。
+Linux 1.3.2 在 Denial 或装有 Droidloom 的桌面上默认使用 GTK 的 Cairo 渲染。再次启动时唤回已有窗口。启动、窗口显示和再次激活的简要记录位于 `~/.local/state/maa-fast-updater/startup.log`，遵循 XDG_STATE_HOME。日志不收集下载地址和账户信息。Linux 1.3.3 使用独立的 com.jinjin.MaaFastLinux 窗口标识，避免与安卓秒更混淆。
 
 ## Android
 
