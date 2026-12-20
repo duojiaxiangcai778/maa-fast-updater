@@ -5,14 +5,14 @@
 | 使用环境 | 下载文件 | 能更新什么 |
 | --- | --- | --- |
 | Android 9 及以上 | [MAA-fast-updater-1.3.0.apk](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.3.0/MAA-fast-updater-1.3.0.apk) | MaaMeow、MaaEnd 的 APK，以及获得 Root 后的 MaaMeow 资源 |
-| Linux ARM64 或 x86-64 | [maa-fast-linux.pyz](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.3.0/maa-fast-linux.pyz) | Linux 原生包、原生 MAA 资源，或通过已安装的 Droidloom 管理安卓 APK |
+| Linux ARM64 或 x86-64 | [maa-fast-linux.pyz](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.3.1/maa-fast-linux.pyz) | Linux 原生包、原生 MAA 资源，或通过 Droidloom 管理 APK 与 MaaMeow 独立资源 |
 | Windows x64 | [MaaPcHelper.exe](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.3.0/MaaPcHelper.exe) | 多份原生助手、记住路径、离线资源、本机同步和 MaaEnd 稳定版或测试版 |
 
 ## Linux
 
 用普通用户运行 `python3 maa-fast-linux.pyz`。需要 Python 3.10 以上，图形界面还需 GTK 4 和 PyGObject。Fedora 可用 `sudo dnf install python3-gobject gtk4`。命令行无需图形库。
 
-安装了 Droidloom 的平板默认显示安卓选项。它调用 `droidloomctl install` 更新相同签名的独立 APK。APK 中的资源随整包更新。MaaMeow 的独立资源请在应用内更新，普通 Linux 用户不写 Android 私有目录。
+安装了 Droidloom 的平板默认显示安卓选项。它调用 `droidloomctl install` 更新相同签名的独立 APK。APK 中的资源随整包更新。Linux 1.3.1 可直接更新 MaaMeow 独立资源。先退出 MaaMeow，在「Droidloom 安卓」里点「更新资源」。通过 Linux 的 pkexec 授权一次后，更新器核对当前用户的 Droidloom 存储、安卓包名和 UID，降至该应用身份再处理官方 ZIP，按内置基线生成增量并原子替换。无需安卓 Root。仅支持标准数据目录、单用户 0 和 MAAPAK v1，不支持带删除标记的旧增量。资源未变时不写入。需要可用的 PolicyKit 图形授权代理。
 
 选择 Linux 原生时，使用上游原生发布包。MAA 包含命令行程序、核心库和资源。MaaEnd 保留官方运行包结构。默认只管理 `~/.local/share/maa-fast-updater/` 下由本工具创建的副本，支持 XDG_DATA_HOME。不要在目标正在运行时更新。已有配置、用户目录和较新的独立资源会被保留。首次安装不覆盖同名的外部目录。
 
@@ -22,6 +22,7 @@ python3 maa-fast-linux.pyz install maa
 python3 maa-fast-linux.pyz resources maa
 python3 maa-fast-linux.pyz install end
 python3 maa-fast-linux.pyz install meow
+python3 maa-fast-linux.pyz resources meow
 python3 maa-fast-linux.pyz install end-apk
 python3 maa-fast-linux.pyz status
 ```

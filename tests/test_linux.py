@@ -52,3 +52,19 @@ class LinuxUpdater(unittest.TestCase):
                 g['BASE']=Path(td);g['directory']('end').mkdir()
                 with self.assertRaises(ValueError):g['ensure_target']('end')
         finally:g['BASE']=old
+
+class MeowDelta(unittest.TestCase):
+    def test_pack_round_trip_and_stale(self):
+        from io import BytesIO
+        m = runpy.run_path(str(Path(__file__).resolve().parents[1]/"linux/meow.py"))
+        items = {"version.json": b"{}", "x/y.json": b"changed"*100, "a.onnx": b"model"}
+        blob = m["encode"](items, "2026-12-19 00:00:01.000")
+        f = BytesIO(blob)
+        v, index = m["read_pack"](f, True)
+        self.assertEqual(index["a.onnx"][2] % 16384, 0)
+        self.assertEqual({n:m["unpack"](f,e) for n,e in index.items()}, items)
+        with self.assertRaises(ValueError):
+            m["encode"]({"../bad": b"x"}, v)
+        with tempfile.TemporaryDirectory() as d:
+            m["commit"](blob, Path(d))
+            self.assertEqual((Path(d)/"files/maa/ro/maa_overlay.pak").read_bytes(),blob)

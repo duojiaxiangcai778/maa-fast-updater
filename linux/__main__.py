@@ -5,7 +5,7 @@ import argparse, contextlib, hashlib, json, os, platform, re, shutil, stat
 import subprocess, sys, tarfile, tempfile, threading, time, urllib.request, urllib.parse, zipfile
 from pathlib import Path, PurePosixPath
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 BASE = Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share") / "maa-fast-updater"
 ARCH = {"amd64": "x86_64", "arm64": "aarch64"}.get(platform.machine().lower(),platform.machine().lower())
 PROJECTS = {"maa": ("MAA 明日方舟", "MaaAssistantArknights/MaaAssistantArknights", "MAA"),
@@ -249,8 +249,21 @@ def run(k,action,progress=print,offline=None):
         return f"本机 {installed}　官方 {info['tag']}　{info['size']/1048576:.1f} MiB"
     with workspace() as tmp:
         if action=="resources":
-            if k!="maa":raise ValueError("只有原生 MAA 使用独立资源包，安卓请在 MaaMeow 内更新")
+            if k not in ("maa","meow"):raise ValueError("该应用的资源随本体更新")
             z=tmp/"resource.zip";fetch(RESOURCE_URL,z,progress,200*1024**2)
+            if k == "meow":
+                progress("请确认本次 Linux 管理员授权，正在比对 MaaMeow 资源")
+                if zipfile.is_zipfile(sys.argv[0]):
+                    with zipfile.ZipFile(sys.argv[0]) as bundle:
+                        helper = bundle.read("meow.py").decode()
+                else:
+                    helper = Path(__file__).with_name("meow.py").read_text(encoding="utf8")
+                with z.open("rb") as payload:
+                    result = subprocess.run(["/usr/bin/pkexec","/usr/bin/python3","-ISB","-c",helper],
+                                            stdin=payload, capture_output=True, timeout=240)
+                if result.returncode:
+                    raise RuntimeError(result.stderr.decode(errors="replace").strip()[-220:] or "已取消授权，资源保持不变")
+                return result.stdout.decode().strip()
             return resources(z,tmp)
         if offline:
             p=Path(offline)
@@ -325,7 +338,7 @@ def gui():
             while self.rows.get_first_child():self.rows.remove(self.rows.get_first_child())
             android=self.mode.get_selected()==1
             self.dest.set_text("下载官方 APK，校验后交给 Droidloom 安装。" if android else "安装位置  "+str(BASE))
-            self.hint.set_text("安卓私有资源请在 MaaMeow 内更新，或在已授权 Root 的安卓环境使用 MAA 秒更。MaaEnd 资源随 APK 更新。" if android else "仅管理本工具安装的副本。MAA 为原生命令行与资源包，MaaEnd 为官方 Linux 运行包。不会修改 Android 数据。")
+            self.hint.set_text("退出 MaaMeow 后点更新资源，按提示授权一次 Linux 管理员。无需安卓 Root。MaaEnd 资源随 APK 更新。" if android else "仅管理本工具安装的副本。MAA 为原生命令行与资源包，MaaEnd 为官方 Linux 运行包。不会修改 Android 数据。")
             for k in (("meow","end-apk") if android else NATIVE):
                 a=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10);a.add_css_class("maacard")
                 heading=Gtk.Box(spacing=12);heading.append(self.label(PROJECTS[k][0],"maahead",True))
@@ -333,7 +346,7 @@ def gui():
                 heading.append(self.label(("由安卓管理" if android else st.get("tag","未安装")),"maasub"));a.append(heading)
                 controls=Gtk.Box(spacing=9)
                 actions=[("检查版本","check"),("安装或更新","install")]
-                if k=="maa":actions.append(("更新资源","resources"))
+                if k in ("maa","meow"):actions.append(("更新资源","resources"))
                 for txt,act in actions:
                     btn=Gtk.Button(label=txt);btn.add_css_class("maabtn")
                     if act=="install":btn.add_css_class("suggested-action")
