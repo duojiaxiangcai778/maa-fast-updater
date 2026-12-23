@@ -17,7 +17,7 @@ using System.Threading.Tasks;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 
-[assembly: System.Reflection.AssemblyVersion("2.4.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.5.0.0")]
 partial class Helper : Window
 {
     static string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaaPcHelper");
@@ -264,7 +264,7 @@ partial class Helper : Window
         AutomationProperties.SetName(c, name + " " + p + " " + state + (t.Saved ? " 已记住" : ""));
         if (!t.Usable) c.ToolTip = t.Problem + "。不会更新此目录。" + (t.Saved ? "可勾选后点「忘记路径」。" : "");
         c.Template = template(@"TargetType='CheckBox'><Border Name='box' CornerRadius='14' BorderThickness='1.5' BorderBrush='#DCE5F3' Background='#F2FFFFFF' Padding='16,10'><DockPanel><Border Name='tick' Width='20' Height='20' CornerRadius='6' BorderThickness='1.4' BorderBrush='#93A5BD' Margin='0,0,16,0'><Path Name='mark' Visibility='Hidden' Stroke='White' StrokeThickness='2' StrokeLineJoin='Round' Data='M0,5 L4,9 12,0' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border><ContentPresenter/></DockPanel></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='box' Property='BorderBrush' Value='#86ABFA'/></Trigger><Trigger Property='IsChecked' Value='True'><Setter TargetName='box' Property='BorderBrush' Value='#356FE8'/><Setter TargetName='box' Property='Background' Value='#EDF5FF'/><Setter TargetName='tick' Property='Background' Value='#2458DF'/><Setter TargetName='tick' Property='BorderBrush' Value='#2458DF'/><Setter TargetName='mark' Property='Visibility' Value='Visible'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='tick' Property='BorderBrush' Value='#1837B0'/></Trigger></ControlTemplate.Triggers>");
-        var g = grid(56, 0, 136, 178);
+        var g = grid(52, 0, 120, 166, 76);
         c.Content = g;
         var badge = cell(g, 0, panel(ld ? "FFF1CB" : "E1F0FF", "00FFFFFF", 12, glyph(ld ? "M14 2 L4 14 H11 L10 22 20 9 H13 Z" : mu ? "M3 19 V5 L12 15 21 5 V19" : "M3 5 H21 V17 H3 Z M8 21 H16 M12 17 V21", ld ? "AF6500" : "2264CE", 26)));
         badge.Height = 44;
@@ -296,6 +296,32 @@ partial class Helper : Window
             showCheck(v, result.Core);
             showCheck(d, result.Resource);
         }
+        var launch = cell(g, 4, btn(-1, "启动", "M6 4 L19 12 6 20 Z",
+            !t.Usable ? t.Problem : t.Running ? "该实例已在运行" : "启动 " + t.Exe, 2));
+        launch.Background = color("F7FAFF");
+        launch.BorderBrush = color("C2D6F7");
+        launch.IsEnabled = t.Usable && !t.Running;
+        ToolTipService.SetShowOnDisabled(launch, true);
+        AutomationProperties.SetName(launch, "启动 " + name);
+        launch.Click += delegate(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            if (busy || !launch.IsEnabled) return;
+            try
+            {
+                ensureUnchanged(t);
+                if (isRunning(t.Dir)) say(name + " 已在运行。");
+                else
+                {
+                    using (var child = Process.Start(new ProcessStartInfo(t.Exe)
+                        { WorkingDirectory = t.Dir, UseShellExecute = true }))
+                        if (child == null) throw new IOException("程序未启动");
+                    say("已启动 " + name + "。");
+                }
+                scan(true);
+            }
+            catch (Exception ex) { say("启动失败：" + ex.Message); }
+        };
         c.Checked += delegate
         {
             count();
@@ -344,7 +370,7 @@ partial class Helper : Window
         cell(head, 0, new Image { Source = art, Width = 54, Height = 54, HorizontalAlignment = HorizontalAlignment.Left });
         var titles = cell(head, 1, stack());
         add(titles, txt("MAA 更新助手", 23, "122748", true));
-        add(titles, txt("v2.4   ·   Windows x64   ·   多源加速", 12, "526989"), 0, 2);
+        add(titles, txt("v2.5   ·   Windows x64   ·   多源加速", 12, "526989"), 0, 2);
         cache = cell(head, 2, txt("", 12, "506682"));
         cache.HorizontalAlignment = HorizontalAlignment.Right;
         cache.Margin = new Thickness(0, 0, 8, 0);
@@ -447,13 +473,38 @@ partial class Helper : Window
         public long size { get; set; }
     }
 
+    static IWebProxy configuredProxy(string url)
+    {
+        try
+        {
+            var uri = new Uri(url);
+            var proxy = WebRequest.GetSystemWebProxy();
+            if (proxy != null && !proxy.IsBypassed(uri) && proxy.GetProxy(uri) != uri) return proxy;
+        }
+        catch (Exception) { }
+        return null;
+    }
+
     static HttpWebResponse get(string url, Helper owner = null)
+    {
+        var proxy = configuredProxy(url);
+        if (proxy != null)
+            try { return officialRequest(url, owner, proxy); }
+            catch (WebException ex)
+            {
+                if (ex.Response != null) ex.Response.Dispose();
+                if (owner != null && owner.cancel) throw new OperationCanceledException();
+            }
+        return officialRequest(url, owner, null);
+    }
+
+    static HttpWebResponse officialRequest(string url, Helper owner, IWebProxy proxy)
     {
         var r = (HttpWebRequest)WebRequest.Create(url);
         r.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
-        r.Proxy = null;
-        r.UserAgent = "MaaPcHelper/2.4";
-        r.Timeout = 18000;
+        r.Proxy = proxy;
+        r.UserAgent = "MaaPcHelper/2.5";
+        r.Timeout = proxy == null ? 18000 : 5500;
         r.ReadWriteTimeout = 30000;
         if (owner != null)
         {
@@ -514,7 +565,7 @@ partial class Helper : Window
         throw error;
     }
 
-    // Only public release archives go to mirrors. Metadata is fetched without a proxy from GitHub.
+    // Only public release archives go to mirrors. Metadata stays on official HTTPS endpoints.
     static readonly string[] mirrors =
     {
         "https://gh-proxy.com/",
@@ -635,11 +686,11 @@ partial class Helper : Window
     }
 
     bool bench;
-    static HttpWebRequest fastRequest(string url)
+    static HttpWebRequest fastRequest(Route route)
     {
-        var req = (HttpWebRequest)WebRequest.Create(url);
-        req.Proxy = null;
-        req.UserAgent = "MaaPcHelper/2.4";
+        var req = (HttpWebRequest)WebRequest.Create(route.Url);
+        req.Proxy = route.Proxy;
+        req.UserAgent = "MaaPcHelper/2.5";
         req.Timeout = 8500;
         req.ReadWriteTimeout = 9000;
         req.ServicePoint.ConnectionLimit = 16;
@@ -654,103 +705,121 @@ partial class Helper : Window
             File.Move(temp, dest);
     }
 
-    // Race range-capable mirrors against ordinary archive requests.
-    void shards(string file, Func<bool> stopped)
+    sealed class Route
     {
-        var hosts = new[]
+        public string Url, Label;
+        public IWebProxy Proxy;
+        public double Speed;
+        public long Size;
+    }
+
+    static Route[] orderedRoutes(IEnumerable<Route> routes)
+    {
+        return routes.Where(r => r.Speed > 0).OrderByDescending(r => r.Speed)
+            .ThenByDescending(r => r.Proxy != null).ToArray();
+    }
+
+    Route[] measure(string original, long size, bool resourcePack, bool allowMirrors = true)
+    {
+        var routes = new List<Route>();
+        var proxy = configuredProxy(original);
+        if (proxy != null) routes.Add(new Route { Url = original, Proxy = proxy, Label = "系统代理" });
+        routes.Add(new Route { Url = original, Label = "官方直连" });
+        if (allowMirrors)
         {
-            "https://gh.chjina.com/",
-            "https://fastgit.cc/",
-            "https://ghproxy.monkeyray.net/"
-        };
-        long length = 0;
-        int next = -1;
-        var seen = new HashSet<int>();
-        int count = 0;
-        const int step = 650000;
-        using (var output = File.Create(file))
+            var sources = resourcePack ? mirrors.Concat(new[] { "https://fastgit.cc/", "https://ghproxy.monkeyray.net/" }) : mirrors;
+            foreach (var prefix in sources)
+                routes.Add(new Route { Url = prefix + (resourcePack ? resourceUrl : original), Label = new Uri(prefix).Host });
+        }
+        info("正在同时测速 " + routes.Count + " 条下载线路…");
+        var requests = routes.Select(fastRequest).ToArray();
+        var tasks = routes.Select((r, i) => Task.Run(() =>
         {
-            Parallel.For(0, 12, new ParallelOptions { MaxDegreeOfParallelism = 12 }, i =>
+            var req = requests[i];
+            int limit = size > 0 ? (int)Math.Min(524288, size) : 524288;
+            req.AddRange(0, limit - 1);
+            req.Timeout = req.ReadWriteTimeout = 4200;
+            var sw = Stopwatch.StartNew();
+            try
             {
-                for (int round = 0; round < 16 && !cancel && !stopped(); round++)
+                using (var res = (HttpWebResponse)req.GetResponse())
+                using (var input = res.GetResponseStream())
                 {
-                    int index = System.Threading.Interlocked.Increment(ref next);
-                    lock (output)
+                    if (res.ResponseUri.Scheme != "https") return;
+                    if (res.StatusCode == HttpStatusCode.PartialContent)
                     {
-                        if (length > 0 && index * step >= length)
-                        {
-                            int blocks = (int)((length + step - 1) / step);
-                            if (count == blocks)
-                                return;
-                            index = (i + round) % blocks;
-                            while (seen.Contains(index))
-                                index = (index + 1) % blocks;
-                        }
+                        string header = res.Headers["Content-Range"] ?? "";
+                        long total;
+                        if (!long.TryParse(header.Split('/').Last(), out total) || total <= 0 ||
+                            (size > 0 && size != total) || (resourcePack && total > 134217728)) return;
+                        limit = (int)Math.Min(limit, total);
+                        if (header != "bytes 0-" + (limit - 1) + "/" + total) return;
+                        r.Size = total;
                     }
-
-                    long off = (long)index * step;
-                    long len = System.Threading.Interlocked.Read(ref length);
-                    if (len > 0 && off >= len)
-                        break;
-                    try
+                    else if (res.StatusCode != HttpStatusCode.OK ||
+                        (size > 0 && res.ContentLength > 0 && res.ContentLength != size)) return;
+                    var data = new byte[limit];
+                    int n = 0;
+                    while (!cancel && n < limit && sw.ElapsedMilliseconds < 3900)
                     {
-                        string url = hosts[i % hosts.Length] + resourceUrl;
-                        var req = fastRequest(url);
-                        req.AddRange(off, len == 0 ? off + step - 1 : Math.Min(len - 1, off + step - 1));
-                        var sw = Stopwatch.StartNew();
-                        using (var res = (HttpWebResponse)req.GetResponse())
-                        {
-                            if (res.ResponseUri.Scheme != "https" || res.StatusCode != HttpStatusCode.PartialContent)
-                                return;
-                            string header = res.Headers["Content-Range"] ?? "";
-                            long size = long.Parse(header.Split('/').Last());
-                            if (size < 1 || size > 134217728)
-                                return;
-                            long end = Math.Min(size - 1, off + step - 1);
-                            if (header != "bytes " + off + "-" + end + "/" + size)
-                                return;
-                            var buf = new byte[(int)(end - off + 1)];
-                            int n = 0;
-                            using (var input = res.GetResponseStream())
-                                while (n < buf.Length)
-                                {
-                                    if (cancel || stopped() || sw.Elapsed.TotalSeconds > 12)
-                                        return;
-                                    lock (output)
-                                        if (seen.Contains(index))
-                                            break;
-                                    int m = input.Read(buf, n, buf.Length - n);
-                                    if (m <= 0)
-                                        return;
-                                    n += m;
-                                }
-
-                            lock (output)
-                            {
-                                if (n != buf.Length || !seen.Add(index))
-                                    continue;
-                                if (length == 0)
-                                {
-                                    length = size;
-                                    output.SetLength(size);
-                                }
-
-                                if (length != size)
-                                    return;
-                                output.Position = off;
-                                output.Write(buf, 0, n);
-                                count++;
-                            }
-                        }
+                        int read = input.Read(data, n, limit - n);
+                        if (read == 0) break;
+                        n += read;
+                        if (n >= 65536 && sw.ElapsedMilliseconds >= 1600) break;
                     }
-                    catch
-                    {
-                        return;
-                    }
+                    if (n >= Math.Min(limit, 32768) && n >= 4 && data[0] == 80 && data[1] == 75 &&
+                        data[2] == 3 && data[3] == 4) r.Speed = n / Math.Max(0.001, sw.Elapsed.TotalSeconds);
                 }
-            });
-            if (length == 0 || count != (length + step - 1) / step)
-                throw new IOException("未取得完整资源分块");
+            }
+            catch (WebException ex) { if (ex.Response != null) ex.Response.Dispose(); }
+            catch (IOException) { }
+            catch (ObjectDisposedException) { }
+        })).ToArray();
+        var clock = Stopwatch.StartNew();
+        while (!Task.WaitAll(tasks, 50))
+            if (cancel || clock.ElapsedMilliseconds >= 4500)
+            {
+                foreach (var request in requests) request.Abort();
+                Task.WaitAll(tasks);
+                break;
+            }
+        if (cancel) throw new OperationCanceledException();
+        var ranked = orderedRoutes(routes);
+        if (ranked.Length == 0) throw new IOException("没有可用的测速结果");
+        string message = "测速选用 " + ranked[0].Label + "  ·  " +
+            String.Join("，", ranked.Select(r => r.Label + " " + (r.Speed / 1e6).ToString("F2") + " MB/s"));
+        info(message);
+        if (!bench) log(message);
+        return ranked;
+    }
+
+    void whole(Route route, string tmp, long size)
+    {
+        var req = fastRequest(route);
+        pending = req;
+        if (cancel) throw new OperationCanceledException();
+        using (var res = (HttpWebResponse)req.GetResponse())
+        using (var input = res.GetResponseStream())
+        using (var output = File.Create(tmp))
+        {
+            if (res.StatusCode != HttpStatusCode.OK || res.ResponseUri.Scheme != "https")
+                throw new InvalidDataException();
+            long cap = size > 0 ? size : 134217728;
+            var b = new byte[65536];
+            var t = Stopwatch.StartNew();
+            int n;
+            while ((n = input.Read(b, 0, b.Length)) > 0)
+            {
+                if (cancel) throw new OperationCanceledException();
+                if (output.Length + n > cap) throw new InvalidDataException();
+                output.Write(b, 0, n);
+                if (t.ElapsedMilliseconds > 600)
+                {
+                    info(String.Format("{0}  已下载 {1:F1} MB", route.Label, output.Length / 1e6));
+                    t.Restart();
+                }
+            }
+            if (size > 0 && output.Length != size) throw new EndOfStreamException();
         }
     }
 
@@ -760,94 +829,38 @@ partial class Helper : Window
         info("正在核对官方资源目录…");
         string tree = officialTree();
         if (File.Exists(file))
-            try
-            {
-                if (gitTree(file) == tree)
-                    return file;
-            }
-            catch
-            {
-            }
-
-        info("正在并发下载并校验资源…");
-        string winner = null;
-        var locker = new object ();
-        var urls = mirrors.Select(m => m + resourceUrl).Concat(new[] { original, "range" });
-        var tasks = urls.Select(url => Task.Run(() =>
-        {
-            string tmp = file + "." + Guid.NewGuid().ToString("N") + ".part";
-            try
-            {
-                if (url == "range")
-                    shards(tmp, () =>
-                    {
-                        lock (locker)
-                            return winner != null;
-                    });
-                else
-                {
-                    var req = fastRequest(url);
-                    using (var res = (HttpWebResponse)req.GetResponse())
-                    using (var input = res.GetResponseStream())
-                    using (var output = File.Create(tmp))
-                    {
-                        if (res.StatusCode != HttpStatusCode.OK || res.ResponseUri.Scheme != "https")
-                            throw new InvalidDataException();
-                        var b = new byte[65536];
-                        int n;
-                        while ((n = input.Read(b, 0, b.Length)) > 0)
-                        {
-                            lock (locker)
-                                if (cancel || winner != null || time.Elapsed.TotalSeconds > 160)
-                                    return;
-                            if (output.Length + n > 134217728)
-                                throw new InvalidDataException();
-                            output.Write(b, 0, n);
-                        }
-                    }
-                }
-
-                if (gitTree(tmp) != tree)
-                    throw new InvalidDataException("资源与 GitHub 不一致");
-                lock (locker)
-                    if (!cancel && winner == null)
-                    {
-                        publish(tmp, file);
-                        winner = (url == "range" ? "range" : new Uri(url).Host);
-                    }
-            }
-            catch (Exception e)
-            {
-                if (bench && winner == null)
-                    Console.WriteLine((url == "range" ? "range" : new Uri(url).Host) + " " + e.Message);
-            }
-            finally
-            {
-                try
-                {
-                    File.Delete(tmp);
-                }
-                catch
-                {
-                }
-            }
-        })).ToArray();
-        while (!Task.WaitAll(tasks, 100))
-        {
-            if (cancel)
-                throw new OperationCanceledException();
-            lock (locker)
-                if (winner != null)
-                    break;
-        }
-
-        if (cancel)
-            throw new OperationCanceledException();
-        if (winner == null)
-            throw new Exception("未取得与官方一致的资源包");
-        report(file, time, winner + " tree=" + tree);
-        return file;
+            try { if (gitTree(file) == tree) return file; } catch { }
+        return rankedDownload(file, measure(original, 0, true), 0, f => gitTree(f) == tree, time);
     }
+
+    string rankedDownload(string file, Route[] routes, long size, Func<string, bool> verify, Stopwatch watch)
+    {
+        string tmp = file + ".part";
+        foreach (var route in routes)
+        {
+            if (cancel) throw new OperationCanceledException();
+            try
+            {
+                info("正在下载  ·  " + route.Label + "  " + (route.Speed / 1e6).ToString("F2") + " MB/s");
+                if (route.Size > 0) blocks(tmp, route, routes, watch);
+                else whole(route, tmp, size);
+                if (cancel) throw new OperationCanceledException();
+                if (!verify(tmp)) throw new InvalidDataException("文件校验失败");
+                if (cancel) throw new OperationCanceledException();
+                publish(tmp, file);
+                report(file, watch, route.Label + " 校验通过");
+                return file;
+            }
+            catch (Exception ex)
+            {
+                if (cancel) throw new OperationCanceledException();
+                if (!bench) log(route.Label + " 下载失败，切换线路：" + ex.Message);
+            }
+            finally { if (File.Exists(tmp)) File.Delete(tmp); }
+        }
+        throw new IOException("测速线路均下载失败");
+    }
+
 
     void report(string file, Stopwatch t, string label)
     {
@@ -859,9 +872,9 @@ partial class Helper : Window
             log(result);
     }
 
-    byte[] range(string url, long start, long end, long total, Func<bool> stopped)
+    byte[] range(Route route, long start, long end, long total, Func<bool> stopped)
     {
-        var req = fastRequest(url);
+        var req = fastRequest(route);
         req.AddRange(start, end);
         var watch = Stopwatch.StartNew();
         using (var res = (HttpWebResponse)req.GetResponse())
@@ -894,89 +907,67 @@ partial class Helper : Window
         var watch = Stopwatch.StartNew();
         if (File.Exists(file) && new FileInfo(file).Length == a.size && hashFile(file) == a.digest)
             return file;
-        string tmp = file + ".part";
+        return rankedDownload(file, measure(a.browser_download_url, a.size, false), a.size,
+            f => hashFile(f) == a.digest, watch);
+    }
+
+    void blocks(string tmp, Route route, Route[] routes, Stopwatch watch)
+    {
+        var candidates = routes.SkipWhile(r => r != route).Where(r => r.Size == route.Size).ToArray();
+        int preferred = 0;
         long done = 0;
-        int next = -1;
-        bool failed = false;
-        var routes = mirrors.Select(m => m + a.browser_download_url).ToArray();
-        double[] weights = routes.Select(x => 350000.0).ToArray();
-        const int unit = 2097152;
+        int unit = route.Size <= 33554432 ? 650000 : 2097152;
         var refresh = Stopwatch.StartNew();
         using (var output = File.Create(tmp))
         {
-            output.SetLength(a.size);
-            Parallel.For(0, 12, new ParallelOptions { MaxDegreeOfParallelism = 12 }, lane =>
+            output.SetLength(route.Size);
+            Parallel.For(0, (int)((route.Size + unit - 1) / unit),
+                new ParallelOptions { MaxDegreeOfParallelism = 12 }, (idx, state) =>
             {
-                var rand = new Random(1009 + lane * 101);
-                while (!cancel && !failed)
+                if (cancel || state.ShouldExitCurrentIteration) return;
+                long start = (long)idx * unit;
+                long end = Math.Min(route.Size - 1, start + unit - 1);
+                byte[] part = null;
+                int first = System.Threading.Volatile.Read(ref preferred);
+                for (int attempt = 0; attempt < Math.Max(2, candidates.Length); attempt++)
                 {
-                    int idx = System.Threading.Interlocked.Increment(ref next);
-                    long start = (long)idx * unit;
-                    if (start >= a.size)
-                        return;
-                    var end = Math.Min(a.size - 1, start + unit - 1);
-                    for (int attempt = 0; attempt < 8; attempt++)
+                    if (cancel || state.ShouldExitCurrentIteration) return;
+                    int position = (first + attempt) % candidates.Length;
+                    try
                     {
-                        int host = (lane + attempt) % routes.Length;
-                        if (idx >= 12 && attempt == 0)
+                        part = range(candidates[position], start, end, route.Size, () => state.ShouldExitCurrentIteration);
+                        if (attempt > 0 && position > first &&
+                            System.Threading.Interlocked.CompareExchange(ref preferred, position, first) == first)
                         {
-                            lock (weights)
-                            {
-                                double v = rand.NextDouble() * weights.Sum();
-                                host = 0;
-                                while (host < routes.Length - 1 && (v -= weights[host]) > 0)
-                                    host++;
-                            }
+                            string msg = "分块切换至 " + candidates[position].Label + "，保留已下载部分";
+                            info(msg);
+                            if (!bench) log(msg);
                         }
-
-                        try
-                        {
-                            var sw = Stopwatch.StartNew();
-                            var part = range(routes[host], start, end, a.size, () => failed);
-                            lock (weights)
-                                weights[host] = Math.Max(80000, Math.Min(2500000, 0.45 * weights[host] + 0.55 * part.Length / Math.Max(0.01, sw.Elapsed.TotalSeconds)));
-                            lock (output)
-                            {
-                                output.Position = start;
-                                output.Write(part, 0, part.Length);
-                                done += part.Length;
-                                if (refresh.ElapsedMilliseconds >= (bench ? 5000 : 600))
-                                {
-                                    refresh.Restart();
-                                    info(String.Format("本体分块下载  {0:F1} / {1:F1} MB    {2:F2} MB/s", done / 1e6, a.size / 1e6, done / 1e6 / watch.Elapsed.TotalSeconds));
-                                }
-                            }
-
-                            break;
-                        }
-                        catch
-                        {
-                            if (cancel || failed)
-                                return;
-                            lock (weights)
-                                weights[host] = Math.Max(70000, weights[host] * 0.4);
-                            if (attempt == 7)
-                            {
-                                failed = true;
-                                return;
-                            }
-                        }
+                        break;
+                    }
+                    catch (WebException ex) { if (ex.Response != null) ex.Response.Dispose(); }
+                    catch (IOException) { }
+                    catch (InvalidDataException) { }
+                    catch (TimeoutException) { }
+                }
+                if (part == null) throw new IOException("所有可用线路均未取得分块 " + idx);
+                lock (output)
+                {
+                    output.Position = start;
+                    output.Write(part, 0, part.Length);
+                    done += part.Length;
+                    if (refresh.ElapsedMilliseconds >= 600)
+                    {
+                        refresh.Restart();
+                        info(String.Format("{0}  {1:F1} / {2:F1} MB    {3:F2} MB/s",
+                            candidates[System.Threading.Volatile.Read(ref preferred)].Label,
+                            done / 1e6, route.Size / 1e6, done / 1e6 / watch.Elapsed.TotalSeconds));
                     }
                 }
             });
+            if (cancel) throw new OperationCanceledException();
+            if (done != route.Size) throw new EndOfStreamException();
         }
-
-        if (cancel)
-            throw new OperationCanceledException();
-        if (done != a.size || failed || hashFile(tmp) != a.digest)
-        {
-            File.Delete(tmp);
-            throw new Exception("本体分块下载或 SHA-256 校验失败");
-        }
-
-        publish(tmp, file);
-        report(file, watch, "SHA256=" + a.digest);
-        return file;
     }
 
     string download(string url, string name, long expected, Asset a = null)
@@ -988,6 +979,16 @@ partial class Helper : Window
                 return fastResource(file, url);
             if (a.digest != null)
                 return fastCore(file, a);
+            // Without a published digest, compare only the two official HTTPS paths.
+            if (expected > 0 && (!File.Exists(file) || new FileInfo(file).Length != expected))
+            {
+                var timer = Stopwatch.StartNew();
+                return rankedDownload(file, measure(url, expected, false, false), expected, f =>
+                {
+                    using (var archive = ZipFile.OpenRead(f))
+                        return new FileInfo(f).Length == expected && archive.Entries.Count >= 10;
+                }, timer);
+            }
         }
         catch (Exception ex)
         {
@@ -998,7 +999,7 @@ partial class Helper : Window
 
         if (bench)
             throw new Exception("无官方校验值");
-        say("正在回退到官方直连…");
+        say("正在回退到官方源…");
         return direct(url, name, expected, a);
     }
 

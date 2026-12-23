@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Android 9 及以上 | [MAA-fast-updater-1.3.0.apk](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.3.0/MAA-fast-updater-1.3.0.apk) | MaaMeow、MaaEnd 的 APK，以及获得 Root 后的 MaaMeow 资源 |
 | Linux ARM64 或 x86-64 | [maa-fast-linux.pyz](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.3.3/maa-fast-linux.pyz) | Linux 原生包、原生 MAA 资源，或通过 Droidloom 管理 APK 与 MaaMeow 独立资源 |
-| Windows x64 | [MaaPcHelper.exe](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.3.0/MaaPcHelper.exe) | 多份原生助手、记住路径、离线资源、本机同步和 MaaEnd 稳定版或测试版 |
+| Windows x64 | [MaaPcHelper.exe](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.3.4/MaaPcHelper.exe) | 逐行启动、并发测速、记住路径、离线资源、本机同步和 MaaEnd 稳定版或测试版 |
 
 ## Linux
 
@@ -49,7 +49,7 @@ Linux 1.3.2 在 Denial 或装有 Droidloom 的桌面上默认使用 GTK 的 Cair
 
 ## Windows
 
-运行 `MaaPcHelper.exe`，添加程序路径或拖入快捷方式。先用“检查更新”查看变更，关闭游戏任务后再更新。程序支持记住多个实例、离线安装资源与同版本同步。更多用法见 [Windows 说明](windows/README.md)。
+Windows 2.5.0 可在每行直接启动对应实例。下载时同时测试系统代理、官方直连及可用加速站，优先使用实测最快的线路。运行 `MaaPcHelper.exe`，添加程序路径或拖入快捷方式。先用“检查更新”查看变更，关闭游戏任务后再更新。程序支持记住多个实例、离线安装资源与同版本同步。更多用法见 [Windows 说明](windows/README.md)。
 
 ## 从源码构建
 

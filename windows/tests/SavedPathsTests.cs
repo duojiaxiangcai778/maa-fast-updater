@@ -138,6 +138,26 @@ partial class Helper
             h = new Helper();
             h.watch.Stop();
             expect(h.checkedTargets().Count(t => t.Saved && !t.Running) == 3, "reopen with all saved apps closed");
+            var proxyRoute = new Route { Proxy = new System.Net.WebProxy("http://localhost:7890"), Speed = 2 };
+            var directRoute = new Route { Speed = 3 };
+            var choices = new[] { proxyRoute, directRoute, new Route() };
+            expect(orderedRoutes(choices).Length == 2 && orderedRoutes(choices)[0] == directRoute, "choose fastest valid route");
+            proxyRoute.Speed = 3;
+            expect(orderedRoutes(choices)[0] == proxyRoute, "prefer proxy for equal speed");
+            h.selectOnly(a);
+            Func<Button> startEnd = () => ((Grid)h.rows().Single(c => ((Target)c.Tag).Dir == end).Content)
+                .Children.OfType<Button>().Single();
+            clickTest(startEnd());
+            for (int n = 0; n < 50 && !File.Exists(Path.Combine(end, "starts.txt")); n++) await Task.Delay(100);
+            h.scan(true);
+            expect(isRunning(end) && !isRunning(a) && PathComparer.Equals(h.checkedTargets().Single().Dir, a),
+                "launch only the requested unchecked row and preserve selection");
+            expect(!startEnd().IsEnabled, "disable launch for running instance");
+            using (var launched = targets(end).Single()) launched.WaitForInputIdle(6000);
+            shutdown(end);
+            h.scan(true);
+            expect(startEnd().IsEnabled, "re-enable launch after exit");
+            h.selectOnly(a, b, end);
             clickTest(h.all);
             if (h.checkedTargets().Any()) clickTest(h.all);
             expect(!h.checkedTargets().Any() && !h.rememberButton.IsEnabled, "clear all disables remember");
@@ -170,6 +190,8 @@ partial class Helper
             h.scan(true);
             expect(!h.checkedTargets().Single().Usable && !h.checkButton.IsEnabled && h.forgetButton.IsEnabled,
                 "stale entry remains removable and not updatable");
+            expect(!((Grid)h.rows().Single(c => c.IsChecked == true).Content).Children.OfType<Button>().Single().IsEnabled,
+                "disable launch for an invalid path");
             File.Move(Path.Combine(b, "moved.exe"), Path.Combine(b, "MAA.exe"));
             h.scan(true);
             expect(h.checkedTargets().Single().Usable, "restored path is usable again");
