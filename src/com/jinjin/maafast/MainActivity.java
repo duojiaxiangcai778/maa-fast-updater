@@ -35,15 +35,15 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
 
-    private static final int BG = 0xFF0F1216;
-    private static final int CARD = 0xFF171C23;
-    private static final int CARD2 = 0xFF1F2630;
-    private static final int TEXT = 0xFFF2F5F9;
-    private static final int SUB = 0xFF8B95A5;
-    private static final int ACCENT = 0xFF38BDF8;
-    private static final int OK = 0xFF34D399;
-    private static final int WARN = 0xFFFBBF24;
-    private static final int ERR = 0xFFF87171;
+    private static final int BG = 0xFFEDF4FF;
+    private static final int CARD = 0xFFFFFFFF;
+    private static final int CARD2 = 0xFFE1EDFF;
+    private static final int TEXT = 0xFF142642;
+    private static final int SUB = 0xFF526883;
+    private static final int ACCENT = 0xFF2458DF;
+    private static final int OK = 0xFF08765E;
+    private static final int WARN = 0xFFA35009;
+    private static final int ERR = 0xFFB42332;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService pool = Executors.newFixedThreadPool(3);
@@ -139,7 +139,8 @@ public class MainActivity extends Activity {
 
     private View buildRoot() {
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(BG);
+        scroll.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFFE2EEFF, 0xFFF5F8FF, BG}));
         scroll.setFillViewport(true);
 
         LinearLayout root = new LinearLayout(this);
@@ -152,14 +153,24 @@ public class MainActivity extends Activity {
         title.setTextColor(TEXT);
         title.setTextSize(26);
         title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
-        root.addView(title);
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.ImageView logo = new android.widget.ImageView(this);
+        logo.setImageResource(getApplicationInfo().icon);
+        header.addView(logo, new LinearLayout.LayoutParams(dp(46), dp(46)));
+        LinearLayout captions = new LinearLayout(this);
+        captions.setOrientation(LinearLayout.VERTICAL);
+        captions.setPadding(dp(12), 0, 0, 0);
+        captions.addView(title);
+        header.addView(captions, new LinearLayout.LayoutParams(0, -2, 1f));
+        root.addView(header, margins(0, 0, dp(20), 0));
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("本体与资源更新 · Root / Shizuku / 手动安装");
+        subtitle.setText("v1.4.0   ·   Android   ·   多源加速");
         subtitle.setTextColor(SUB);
         subtitle.setTextSize(12);
-        subtitle.setPadding(0, dp(4), 0, dp(16));
-        root.addView(subtitle);
+        subtitle.setPadding(0, dp(2), 0, 0);
+        captions.addView(subtitle);
 
         for (Target t : Target.all()) {
             Card c = new Card(t);
@@ -171,7 +182,7 @@ public class MainActivity extends Activity {
         allButton.setText("全部更新");
         allButton.setAllCaps(false);
         allButton.setTextSize(15);
-        allButton.setTextColor(0xFF06121A);
+        allButton.setTextColor(0xFFFFFFFF);
         allButton.setBackground(round(ACCENT, 14));
         allButton.setOnClickListener(v -> runAll());
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, dp(50));
@@ -181,12 +192,8 @@ public class MainActivity extends Activity {
         root.addView(buildSettings(), margins(dp(16), 0, 0, 0));
 
         TextView footer = new TextView(this);
-        footer.setText("本体：下载 GitHub Release 安装包，校验包名/版本/签名后静默安装。\n"
-                + "资源（MAA）：从官方 MaaResource 取增量，只把与 APK 内置基线不同的文件打成\n"
-                + "maa_overlay.pak 写进 MAA 私有目录 —— 这才是 App 里“资源要更新”提示的来源。\n"
-                + "MaaEnd 的资源在 APK 的 pi.zip 里，装完本体即完成。\n"
-                + "已是最新时长按蓝色按钮可强制重装（修坏包用）。");
-        footer.setTextColor(0xFF6B7686);
+        footer.setText("MAA 资源可单独更新，MaaEnd 资源随本体更新。已是最新时，长按应用按钮可重新安装。");
+        footer.setTextColor(0xFF526883);
         footer.setTextSize(11);
         footer.setLineSpacing(dp(3), 1f);
         footer.setPadding(0, dp(18), 0, 0);
@@ -204,13 +211,24 @@ public class MainActivity extends Activity {
     private View buildCard(Card c) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(round(CARD, 16));
+        card.setBackground(roundStroke(0xFFF3F8FF, 0xFF5280E9, 15));
         card.setPadding(dp(16), dp(16), dp(16), dp(14));
 
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
 
+        android.widget.ImageView appIcon = new android.widget.ImageView(this);
+        try { appIcon.setImageDrawable(getPackageManager().getApplicationIcon(c.target.pkg)); }
+        catch (android.content.pm.PackageManager.NameNotFoundException missing) {
+            appIcon.setImageResource(android.R.drawable.stat_sys_download_done);
+            appIcon.setColorFilter(ACCENT);
+        }
+        appIcon.setBackground(round(CARD2, 12));
+        appIcon.setPadding(dp(5), dp(5), dp(5), dp(5));
+        LinearLayout.LayoutParams iconSize = new LinearLayout.LayoutParams(dp(42), dp(42));
+        iconSize.rightMargin = dp(10);
+        head.addView(appIcon, iconSize);
         LinearLayout names = new LinearLayout(this);
         names.setOrientation(LinearLayout.VERTICAL);
         TextView name = new TextView(this);
@@ -220,9 +238,9 @@ public class MainActivity extends Activity {
         name.setTypeface(name.getTypeface(), android.graphics.Typeface.BOLD);
         names.addView(name);
         TextView tag = new TextView(this);
-        tag.setText(c.target.tagline + " · " + c.target.pkg);
+        tag.setText(c.target.tagline + "  ·  " + c.target.archLabel());
         tag.setTextColor(SUB);
-        tag.setTextSize(10);
+        tag.setTextSize(12);
         names.addView(tag);
         head.addView(names, new LinearLayout.LayoutParams(0, -2, 1f));
 
@@ -239,20 +257,20 @@ public class MainActivity extends Activity {
 
         c.versions = new TextView(this);
         c.versions.setTextSize(13);
-        c.versions.setTextColor(0xFFC9D4E2);
+        c.versions.setTextColor(0xFF213958);
         c.versions.setPadding(0, dp(12), 0, 0);
         c.versions.setText("读取已装版本…");
         card.addView(c.versions);
 
         c.meta = new TextView(this);
-        c.meta.setTextSize(11);
+        c.meta.setTextSize(12);
         c.meta.setTextColor(SUB);
         c.meta.setPadding(0, dp(4), 0, 0);
         c.meta.setText("");
         card.addView(c.meta);
 
         c.res = new TextView(this);
-        c.res.setTextSize(11);
+        c.res.setTextSize(12);
         c.res.setTextColor(SUB);
         c.res.setPadding(0, dp(6), 0, 0);
         c.res.setText("资源读取中…");
@@ -263,7 +281,7 @@ public class MainActivity extends Activity {
         c.bar.setProgress(0);
         c.bar.setVisibility(View.GONE);
         c.bar.setProgressTintList(android.content.res.ColorStateList.valueOf(ACCENT));
-        c.bar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF2A323D));
+        c.bar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFFCDDDF5));
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, dp(6));
         blp.topMargin = dp(12);
         card.addView(c.bar, blp);
@@ -279,7 +297,7 @@ public class MainActivity extends Activity {
         c.action.setAllCaps(false);
         c.action.setTextSize(15);
         c.action.setText("检查中…");
-        c.action.setTextColor(0xFF06121A);
+        c.action.setTextColor(0xFFFFFFFF);
         c.action.setBackground(round(ACCENT, 13));
         c.action.setEnabled(false);
         c.action.setAlpha(0.5f);
@@ -304,11 +322,11 @@ public class MainActivity extends Activity {
     private View buildSettings() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(round(CARD, 16));
+        box.setBackground(roundStroke(CARD, 0xFFD3E1F6, 15));
         box.setPadding(dp(16), dp(14), dp(16), dp(16));
 
         TextView h = new TextView(this);
-        h.setText("设置");
+        h.setText("下载与安装设置");
         h.setTextColor(TEXT);
         h.setTextSize(14);
         h.setTypeface(h.getTypeface(), android.graphics.Typeface.BOLD);
@@ -325,16 +343,16 @@ public class MainActivity extends Activity {
         accelInput.setSingleLine(true);
         accelInput.setTextSize(13);
         accelInput.setTextColor(TEXT);
-        accelInput.setBackground(roundStroke(CARD2, 0xFF2A323D, 10));
+        accelInput.setBackground(roundStroke(CARD2, 0xFFCDDDF5, 10));
         accelInput.setPadding(dp(10), dp(8), dp(10), dp(8));
         accelInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         accelInput.setText(prefs.getString("accel", Net.FALLBACK_ACCEL[0]));
         box.addView(accelInput);
 
         TextView hint = new TextView(this);
-        hint.setText("多个用空格分隔，按顺序自动切换；留空为直连。");
-        hint.setTextColor(0xFF6B7686);
-        hint.setTextSize(10);
+        hint.setText("多个地址用空格分隔。系统代理、直连和加速站同时测速，优先使用最快线路，失败自动切换。");
+        hint.setTextColor(0xFF526883);
+        hint.setTextSize(12);
         hint.setPadding(0, dp(6), 0, 0);
         box.addView(hint);
 
@@ -367,7 +385,7 @@ public class MainActivity extends Activity {
         rootBtn.setText("申请 root 授权（静默安装用）");
         rootBtn.setTextSize(13);
         rootBtn.setTextColor(TEXT);
-        rootBtn.setBackground(roundStroke(CARD2, 0xFF33404F, 11));
+        rootBtn.setBackground(roundStroke(CARD2, 0xFFC3D6F2, 11));
         rootBtn.setOnClickListener(v -> {
             rootBtn.setEnabled(false);
             rootState.setText("正在请求 root…");
@@ -396,10 +414,10 @@ public class MainActivity extends Activity {
         permissions.setPadding(0,dp(12),0,dp(4)); permissions.setLineSpacing(dp(2),1);
         box.addView(permissions);
         Button sh=new Button(this); sh.setText("连接并授权 Shizuku"); sh.setAllCaps(false);
-        sh.setTextColor(TEXT);sh.setBackground(roundStroke(CARD2,0xFF33404F,11));
+        sh.setTextColor(TEXT);sh.setBackground(roundStroke(CARD2,0xFFC3D6F2,11));
         sh.setOnClickListener(v -> askShizuku());box.addView(sh,rlp);
         Button ac=new Button(this);ac.setText("手动开启无障碍安装提示");ac.setTextColor(TEXT);
-        ac.setBackground(roundStroke(CARD2,0xFF33404F,11));
+        ac.setBackground(roundStroke(CARD2,0xFFC3D6F2,11));
         ac.setOnClickListener(v -> {
             try {startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));}
             catch(Exception ignored){android.widget.Toast.makeText(this,"请在设置的无障碍服务中打开 MAA 秒更",android.widget.Toast.LENGTH_LONG).show();}
@@ -415,7 +433,7 @@ public class MainActivity extends Activity {
         save.setText("保存设置");
         save.setTextSize(13);
         save.setTextColor(TEXT);
-        save.setBackground(roundStroke(CARD2, 0xFF33404F, 11));
+        save.setBackground(roundStroke(CARD2, 0xFFC3D6F2, 11));
         save.setOnClickListener(v -> {
             prefs.edit()
                     .putString("accel", accelInput.getText().toString().trim())
@@ -433,7 +451,7 @@ public class MainActivity extends Activity {
         recheck.setText("重新检测");
         recheck.setTextSize(13);
         recheck.setTextColor(TEXT);
-        recheck.setBackground(roundStroke(CARD2, 0xFF33404F, 11));
+        recheck.setBackground(roundStroke(CARD2, 0xFFC3D6F2, 11));
         recheck.setOnClickListener(v -> checkAll());
         btnRow.addView(recheck, new LinearLayout.LayoutParams(0, dp(42), 1f));
 
@@ -710,11 +728,14 @@ public class MainActivity extends Activity {
                                 ui.post(() -> c.bar.setProgress(Math.max(0, Math.min(1000, permille))));
                             }
                         }, new Downloader.Listener() {
+                            @Override public void onRoute(String message) {
+                                ui.post(() -> c.status.setText(message));
+                            }
                             @Override
                             public void onProgress(long done, long total, double bps, String prefix) {
                                 ui.post(() -> {
                                     String sp = bps > 0 ? String.format(Locale.US, "%.1f MB/s", bps / 1048576.0) : "";
-                                    String line = "下载资源包 " + Net.human(done)
+                                    String line = Net.label(prefix) + " · 资源 " + Net.human(done)
                                             + (total > 0 ? " / " + Net.human(total) : "") + "  " + sp;
                                     c.status.setText(line);
                                     if (total > 0) c.bar.setProgress((int) Math.min(1000, done * 1000 / total));
@@ -723,7 +744,7 @@ public class MainActivity extends Activity {
 
                             @Override
                             public void onRetry(String prefix, String reason) {
-                                ui.post(() -> c.status.setText("换线路：" + (prefix.isEmpty() ? "直连" : prefix)));
+                                ui.post(() -> c.status.setText("线路异常，正在切换 · " + Net.label(prefix)));
                             }
                         });
                 ui.post(() -> {
@@ -786,6 +807,9 @@ public class MainActivity extends Activity {
                     if (dest.exists()) dest.delete();
                     Downloader.Result res = Downloader.downloadFast(c.release.url, dest, accel,
                             c.release.size, new Downloader.Listener() {
+                            @Override public void onRoute(String message) {
+                                ui.post(() -> c.status.setText(message));
+                            }
                                 @Override
                                 public void onProgress(long done, long total, double bps, String prefix) {
                                     ui.post(() -> {
@@ -793,14 +817,14 @@ public class MainActivity extends Activity {
                                             c.bar.setProgress((int) (done * 1000 / total));
                                         }
                                         String sp = bps > 0 ? String.format(Locale.US, "%.1f MB/s", bps / 1048576.0) : "";
-                                        c.status.setText("下载中 " + Net.human(done)
+                                        c.status.setText(Net.label(prefix) + " · " + Net.human(done)
                                                 + (total > 0 ? " / " + Net.human(total) : "") + "  " + sp);
                                     });
                                 }
 
                                 @Override
                                 public void onRetry(String prefix, String reason) {
-                                    ui.post(() -> c.status.setText("换线路：" + (prefix.isEmpty() ? "直连" : prefix)));
+                                    ui.post(() -> c.status.setText("线路异常，正在切换 · " + Net.label(prefix)));
                                 }
                             });
                     ok = res.file;

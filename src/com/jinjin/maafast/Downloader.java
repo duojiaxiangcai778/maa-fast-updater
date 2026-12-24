@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 下载器：借鉴 Ghost-Downloader-3（XiaoYouChR/Ghost-Downloader-3，GPL-3.0）的 GitHub 加速思路——
- * 1) 候选站点并发探测，谁先给合格响应谁先上；
+ * 1) 候选站点并发探测，按实测速率选线；
  * 2) 大文件按 Range 分块直写目标文件（写完即完整文件，不需要事后合并）；
  * 3) 任一块失败就换下一条线路重试，已完成的块不重下；
  * 4) 单流下载时监测速率，早期掉速就换线。
@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicLong;
 public class Downloader {
 
     public interface Listener {
+        default void onRoute(String message) { }
         /** 在下载线程回调，UI 需要自己 post 到主线程。 */
         void onProgress(long done, long total, double bytesPerSec, String prefix);
 
@@ -53,16 +54,18 @@ public class Downloader {
     // ------------------------------------------------------------ 单流
 
     public static Result download(String rawUrl, File dest, String accel, Listener listener) throws Exception {
+        return downloadFast(rawUrl, dest, accel, 0, listener);
+    }
+
+    private static Result single(String rawUrl, File dest, List<Net.Route> routes, long expected, Listener listener) throws Exception {
         File part = new File(dest.getAbsolutePath() + ".part");
         File parent = dest.getParentFile();
         if (parent != null && !parent.exists()) parent.mkdirs();
-
-        List<Net.Route> routes = Net.rankBySpeed(rawUrl, Net.raceProbe(rawUrl, Net.prefixes(accel), 4000),
-                700 * 1024, 1200);
+        if (part.exists() && !part.delete()) throw new IOException("无法重置临时文件");
         Exception last = null;
         for (Net.Route route : routes) {
             try {
-                fetch(Net.join(route.prefix, rawUrl), part, listener, route.prefix);
+                fetch(rawUrl, part, listener, route.prefix, expected);
                 if (dest.exists()) dest.delete();
                 if (!part.renameTo(dest)) throw new Exception("无法重命名下载文件");
                 return new Result(dest, route.prefix);
@@ -77,16 +80,17 @@ public class Downloader {
         throw last == null ? new Exception("下载失败") : last;
     }
 
-    private static void fetch(String url, File part, Listener listener, String prefix) throws Exception {
+    private static void fetch(String url, File part, Listener listener, String prefix, long expected) throws Exception {
         long have = part.exists() ? part.length() : 0L;
-        HttpURLConnection conn = Net.open(url);
+        HttpURLConnection conn = Net.connection(prefix, url);
         conn.setRequestProperty("Accept-Encoding", "identity");
         if (have > 0) conn.setRequestProperty("Range", "bytes=" + have + "-");
         int code = conn.getResponseCode();
         if (code == 200) {
             have = 0;
             if (part.exists() && !part.delete()) throw new Exception("无法重置临时文件");
-        } else if (code != 206) {
+        } else if (code != 206 || conn.getHeaderField("Content-Range") == null ||
+                !conn.getHeaderField("Content-Range").startsWith("bytes " + have + "-")) {
             conn.disconnect();
             throw new Exception("HTTP " + code);
         }
@@ -143,7 +147,13 @@ public class Downloader {
         if (total > 0 && part.length() != total) {
             throw new Exception("长度不符 " + part.length() + "/" + total);
         }
-        trimIfNeeded(part, total);
+        if (expected > 0 && part.length() != expected) {
+            part.delete();
+            throw new IOException("安装包长度不符");
+        }
+        try (java.util.zip.ZipFile archive = new java.util.zip.ZipFile(part)) {
+            if (archive.size() == 0) throw new IOException("空压缩包");
+        } catch (IOException invalid) { part.delete(); throw invalid; }
     }
 
     // ------------------------------------------------------------ 分块直写
@@ -151,22 +161,23 @@ public class Downloader {
     /** 大包：支持 206 的线路开 8 路分块直写；一条都不支持就退回单流 */
     public static Result downloadFast(String rawUrl, File dest, String accel,
                                       long expectSize, Listener listener) throws Exception {
-        if (expectSize < PARALLEL_MIN_SIZE) return download(rawUrl, dest, accel, listener);
-        List<Net.Route> routes = Net.rankBySpeed(rawUrl, Net.raceProbe(rawUrl, Net.prefixes(accel), 4000),
-                700 * 1024, 1200);
-        double best = routes.isEmpty() ? 0 : routes.get(0).speed;
-        List<Net.Route> rangeRoutes = new ArrayList<>();
-        for (Net.Route r : routes) {
-            // 只留「支持分片且实测不太差」的站，避免 8 路摊到慢站上（比单流还慢）
-            if (r.range && r.speed >= Math.max(300 * 1024, best * 0.5)) rangeRoutes.add(r);
+        if (listener != null) listener.onRoute("正在并发测速，选择最快线路…");
+        List<Net.Route> routes = Net.measure(rawUrl, Net.prefixes(accel), expectSize);
+        Net.Route best = routes.get(0);
+        if (listener != null) listener.onRoute(best.speed > 0 ?
+                String.format(java.util.Locale.US, "选用 %s · %.2f MB/s", Net.label(best.prefix), best.speed / 1048576.0)
+                : "测速超时，回退官方连接");
+        if (expectSize >= PARALLEL_MIN_SIZE && best.range) {
+            List<Net.Route> ranges = new ArrayList<>();
+            for (Net.Route r : routes) if (r.range) ranges.add(r);
+            try { return chunked(rawUrl, ranges, dest, expectSize, listener); }
+            catch (Exception e) {
+                if (dest.exists()) dest.delete();
+                if (listener != null) listener.onRetry(best.prefix, "分片失败，改用整包");
+                if (routes.size() > 1) routes.add(routes.remove(0));
+            }
         }
-        if (rangeRoutes.isEmpty()) return download(rawUrl, dest, accel, listener);
-        try {
-            return chunked(rawUrl, rangeRoutes, dest, expectSize, listener);
-        } catch (Exception e) {
-            if (dest.exists()) dest.delete();
-            return download(rawUrl, dest, accel, listener);
-        }
+        return single(rawUrl, dest, routes, expectSize, listener);
     }
 
     private static Result chunked(String rawUrl, List<Net.Route> rangeRoutes, File dest,
@@ -184,9 +195,10 @@ public class Downloader {
         if (parent != null && !parent.exists()) parent.mkdirs();
         if (dest.exists()) dest.delete();
 
+        AtomicInteger preferred = new AtomicInteger();
         Thread[] workers = new Thread[PARALLEL];
         for (int i = 0; i < PARALLEL; i++) {
-            final int worker = i;
+
             workers[i] = new Thread(() -> {
                 RandomAccessFile raf = null;
                 try {
@@ -199,7 +211,7 @@ public class Downloader {
                         if (idx >= chunks) return;
                         long start = idx * chunk;
                         long end = Math.min(size - 1, start + chunk - 1);
-                        downloadChunk(raf, rawUrl, rangeRoutes, start, end, worker,
+                        downloadChunk(raf, rawUrl, rangeRoutes, start, end, preferred,
                                 done, size, listener, lastReport, t0, usedPrefix);
                     }
                 } catch (Exception e) {
@@ -223,26 +235,28 @@ public class Downloader {
     }
 
     private static void downloadChunk(RandomAccessFile raf, String rawUrl, List<Net.Route> rangeRoutes,
-                                      long start, long end, int workerSeed, AtomicLong done, long size,
+                                      long start, long end, AtomicInteger preferred, AtomicLong done, long size,
                                       Listener listener, long[] lastReport, long t0, String[] usedPrefix)
             throws Exception {
         final long want = end - start + 1;
         Exception last = null;
+        int workerSeed = preferred.get();
         for (int k = 0; k < rangeRoutes.size(); k++) {
             Net.Route route = rangeRoutes.get((workerSeed + k) % rangeRoutes.size());
             HttpURLConnection conn = null;
             long got = 0;
             try {
-                conn = Net.open(Net.join(route.prefix, rawUrl));
+                conn = Net.connection(route.prefix, rawUrl);
                 conn.setRequestProperty("Accept-Encoding", "identity");
                 conn.setRequestProperty("Range", "bytes=" + start + "-" + end);
                 int code = conn.getResponseCode();
-                if (code != 206) throw new IOException("HTTP " + code);
+                if (code != 206 || !("bytes " + start + "-" + end + "/" + size).equals(conn.getHeaderField("Content-Range")))
+                    throw new IOException("分段范围不符 HTTP " + code);
                 InputStream in = conn.getInputStream();
                 byte[] buf = new byte[128 * 1024];
                 raf.seek(start);
                 int r;
-                while (got < want && (r = in.read(buf)) > 0) {
+                while (got < want && (r = in.read(buf, 0, (int)Math.min(buf.length, want - got))) > 0) {
                     raf.write(buf, 0, r);
                     got += r;
                     long sum = done.addAndGet(r);
@@ -257,7 +271,8 @@ public class Downloader {
                 }
                 in.close();
                 if (got != want) throw new IOException("分片长度不符 " + got + "/" + want);
-                usedPrefix[0] = route.prefix;
+                if (k > 0 && workerSeed + k < rangeRoutes.size()) preferred.compareAndSet(workerSeed, workerSeed + k);
+                usedPrefix[0] = rangeRoutes.get(preferred.get()).prefix;
                 if (listener != null) {
                     long now = System.currentTimeMillis();
                     double secs = Math.max(0.001, (now - t0) / 1000.0);
@@ -275,13 +290,5 @@ public class Downloader {
             }
         }
         throw last == null ? new Exception("分片下载失败") : last;
-    }
-
-    private static void trimIfNeeded(File f, long total) throws Exception {
-        if (total <= 0) return;
-        if (f.length() == total) return;
-        try (RandomAccessFile raf = new RandomAccessFile(f, "rw")) {
-            raf.setLength(total);
-        }
     }
 }

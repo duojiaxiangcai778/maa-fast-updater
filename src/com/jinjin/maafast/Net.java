@@ -13,7 +13,7 @@ import java.util.List;
 /** GitHub 查询 + 下载地址拼接。 */
 public class Net {
 
-    /** 默认候选；顺序无关，下载前会并发探测首包，谁先给合格响应谁上 */
+    /** 默认候选；下载前同时采样，以实际吞吐排序 */
     public static final String[] FALLBACK_ACCEL = {
             "https://gh-proxy.org/",
             "https://ghfast.top/",
@@ -41,130 +41,90 @@ public class Net {
         }
     }
 
-    /**
-     * 对候选线路做短采样测速（并发，默认每路 700 KB / 1.2 s），按实测吞吐降序。
-     * raceProbe 只保证「能通」，真正快的站还得看吞吐，否则分块会摊到慢站上。
-     */
-    public static List<Route> rankBySpeed(String rawUrl, List<Route> routes, int probeBytes, int timeoutMs) {
-        if (routes.size() <= 1) return routes;
-        Thread[] ts = new Thread[routes.size()];
-        for (int i = 0; i < routes.size(); i++) {
-            final Route r = routes.get(i);
-            ts[i] = new Thread(() -> r.speed = sampleSpeed(join(r.prefix, rawUrl), probeBytes, timeoutMs));
-            ts[i].setDaemon(true);
-            ts[i].start();
-        }
-        for (Thread t : ts) {
-            try {
-                t.join(timeoutMs + 2000L);
-            } catch (InterruptedException ignored) {
-            }
-        }
-        List<Route> out = new ArrayList<>(routes);
-        java.util.Collections.sort(out, (a, b) -> Double.compare(b.speed, a.speed));
-        return out;
-    }
+    static final String SYSTEM = "@system";
 
-    static double sampleSpeed(String url, int probeBytes, int timeoutMs) {
-        HttpURLConnection conn = null;
+    static boolean hasProxy(String url) {
         try {
-            conn = open(url);
-            conn.setConnectTimeout(4000);
-            conn.setReadTimeout(timeoutMs);
-            conn.setRequestProperty("Accept-Encoding", "identity");
-            conn.setRequestProperty("Range", "bytes=0-" + (probeBytes - 1));
-            int code = conn.getResponseCode();
-            if (code < 200 || code >= 300) return 0;
-            InputStream in = conn.getInputStream();
-            byte[] buf = new byte[64 * 1024];
-            long got = 0;
-            long start = System.currentTimeMillis();
-            while (got < probeBytes) {
-                int n = in.read(buf);
-                if (n <= 0) break;
-                got += n;
-                if (System.currentTimeMillis() - start > timeoutMs) break;
-            }
-            long spent = Math.max(1, System.currentTimeMillis() - start);
-            try {
-                in.close();
-            } catch (Exception ignored) {
-            }
-            return got * 1000.0 / spent;
-        } catch (Exception e) {
-            return 0;
-        } finally {
-            if (conn != null) conn.disconnect();
-        }
+            for (java.net.Proxy p : java.net.ProxySelector.getDefault().select(new java.net.URI(url)))
+                if (p.type() != java.net.Proxy.Type.DIRECT) return true;
+        } catch (Exception ignored) { }
+        return false;
     }
 
-    /**
-     * 并发探测（借鉴 Ghost Downloader 的 probeUrls）：
-     * 每条线路只请求 1 字节，谁先返回合格响应谁排前面；失败的排最后当兜底。
-     */
-    public static List<Route> raceProbe(String rawUrl, List<String> prefixes, int perTimeoutMs) {
-        final int n = prefixes.size();
-        final Route[] got = new Route[n];
-        final long[] at = new long[n];
-        Thread[] ts = new Thread[n];
-        final long t0 = System.currentTimeMillis();
-        for (int i = 0; i < n; i++) {
-            final int idx = i;
-            ts[i] = new Thread(() -> {
-                HttpURLConnection conn = null;
-                try {
-                    conn = open(join(prefixes.get(idx), rawUrl));
-                    conn.setConnectTimeout(perTimeoutMs);
-                    conn.setReadTimeout(perTimeoutMs);
-                    conn.setRequestProperty("Accept-Encoding", "identity");
-                    conn.setRequestProperty("Range", "bytes=0-0");
-                    int code = conn.getResponseCode();
-                    // 206 = 支持分片；200 = 也给整包，只能单流
-                    if (code == 206 || code == 200) {
-                        String ct = conn.getContentType();
-                        boolean textish = ct != null && ct.toLowerCase(java.util.Locale.US).startsWith("text/");
-                        if (!textish) {
-                            got[idx] = new Route(prefixes.get(idx), code == 206);
-                            at[idx] = System.currentTimeMillis() - t0;
-                        }
-                    }
-                } catch (Exception ignored) {
-                } finally {
-                    if (conn != null) conn.disconnect();
+    static String label(String prefix) {
+        if (SYSTEM.equals(prefix)) return "系统代理";
+        if (prefix.isEmpty()) return "官方直连";
+        try { return new URL(prefix).getHost(); } catch (Exception e) { return "加速站"; }
+    }
+
+    static HttpURLConnection connection(String prefix, String raw) throws Exception {
+        if (SYSTEM.equals(prefix)) return open(raw);
+        URL url = new URL(join(prefix, raw));
+        if (!"https".equalsIgnoreCase(url.getProtocol())) throw new java.io.IOException("需要 HTTPS");
+        return configure((HttpURLConnection) url.openConnection(java.net.Proxy.NO_PROXY));
+    }
+
+    // One sample per route. A shared deadline prevents a slow endpoint from holding up the rest.
+    static List<Route> measure(String raw, List<String> prefixes, long expected) throws Exception {
+        List<String> all = new ArrayList<>(prefixes);
+        if (hasProxy(raw)) all.add(0, SYSTEM);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(all.size());
+        List<java.util.concurrent.Callable<Route>> jobs = new ArrayList<>();
+        for (String prefix : all) jobs.add(() -> sample(raw, prefix, expected));
+        List<Route> result = new ArrayList<>();
+        try {
+            for (java.util.concurrent.Future<Route> f : pool.invokeAll(jobs, 4500, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                if (!f.isCancelled()) try {
+                    Route route = f.get();
+                    if (route != null) result.add(route);
+                } catch (java.util.concurrent.ExecutionException ignored) { }
+            }
+        } finally { pool.shutdownNow(); }
+        result.sort((a,b) -> Double.compare(b.speed, a.speed));
+        if (result.isEmpty()) {
+            if (all.contains(SYSTEM)) result.add(new Route(SYSTEM, false));
+            result.add(new Route("", false));
+        }
+        return result;
+    }
+
+    private static Route sample(String raw, String prefix, long expected) throws Exception {
+        long start = System.nanoTime();
+        int limit = (int)Math.min(524288L, expected > 0 ? expected : 524288L);
+        HttpURLConnection conn = connection(prefix, raw);
+        try {
+            conn.setConnectTimeout(3200);
+            conn.setReadTimeout(2000);
+            conn.setRequestProperty("Accept-Encoding", "identity");
+            conn.setRequestProperty("Range", "bytes=0-" + (limit - 1));
+            int code = conn.getResponseCode();
+            if (!"https".equalsIgnoreCase(conn.getURL().getProtocol())) return null;
+            if (code == 206) {
+                String h = conn.getHeaderField("Content-Range");
+                if (h == null) return null;
+                long total = Long.parseLong(h.substring(h.lastIndexOf('/') + 1));
+                if (total <= 0 || (expected > 0 && total != expected)) return null;
+                limit = (int)Math.min(limit, total);
+                if (!h.equals("bytes 0-" + (limit - 1) + "/" + total)) return null;
+            } else if (code != 200 || (expected > 0 && conn.getContentLengthLong() > 0 &&
+                    conn.getContentLengthLong() != expected)) return null;
+            try (InputStream in = conn.getInputStream()) {
+                byte[] b = new byte[32768];
+                int got = 0;
+                while (got < limit && !Thread.currentThread().isInterrupted()) {
+                    int n = in.read(b, 0, Math.min(b.length, limit - got));
+                    if (n <= 0) break;
+                    for (int i = 0; i < n && got + i < 4; i++)
+                        if (b[i] != "PK\003\004".charAt(got + i)) return null;
+                    got += n;
+                    if (got >= 32768 && System.nanoTime() - start >= 1800000000L) break;
                 }
-            });
-            ts[i].start();
-        }
-        for (Thread t : ts) {
-            try {
-                t.join(perTimeoutMs + 2000L);
-            } catch (InterruptedException ignored) {
+                if (got < Math.min(32768, limit)) return null;
+                Route r = new Route(prefix, code == 206);
+                r.speed = got * 1e9 / Math.max(1L, System.nanoTime() - start);
+                return r;
             }
-        }
-        List<Route> ok = new ArrayList<>();
-        List<Route> bad = new ArrayList<>();
-        List<Long> okAt = new ArrayList<>();
-        for (int i = 0; i < n; i++) {
-            if (got[i] != null) {
-                ok.add(got[i]);
-                okAt.add(at[i]);
-            } else {
-                bad.add(new Route(prefixes.get(i), false));
-            }
-        }
-        // 按响应耗时升序（学生数少，插入排序即可）
-        for (int i = 1; i < ok.size(); i++) {
-            for (int j = i; j > 0 && okAt.get(j) < okAt.get(j - 1); j--) {
-                Route r = ok.get(j);
-                Long v = okAt.get(j);
-                ok.set(j, ok.get(j - 1));
-                okAt.set(j, okAt.get(j - 1));
-                ok.set(j - 1, r);
-                okAt.set(j - 1, v);
-            }
-        }
-        ok.addAll(bad);
-        return ok;
+        } finally { conn.disconnect(); }
     }
 
     private static final int CONNECT_TIMEOUT = 15000;
@@ -179,11 +139,11 @@ public class Net {
                 if (p.isEmpty()) continue;
                 if (!p.startsWith("http")) p = "https://" + p;
                 if (!p.endsWith("/")) p = p + "/";
-                if (!out.contains(p)) out.add(p);
+                if (out.size() < 8 && p.startsWith("https://") && !out.contains(p)) out.add(p);
             }
         }
         for (String p : FALLBACK_ACCEL) {
-            if (!out.contains(p)) out.add(p);
+            if (out.size() < 8 && p.startsWith("https://") && !out.contains(p)) out.add(p);
         }
         if (!out.contains("")) out.add("");
         return out;
@@ -193,80 +153,14 @@ public class Net {
         return prefix.isEmpty() ? url : prefix + url;
     }
 
-    /**
-     * 按实测速度给候选前缀排序：每条并发拉一小段（默认 1.2 MB / 2.5 s 上限），
-     * 快的排前面，失败或超时的扔到末尾（不剔除，仍可作兜底）。
-     */
-    public static List<String> orderBySpeed(String rawUrl, List<String> prefixes,
-                                            int probeBytes, int timeoutMs) {
-        if (prefixes.size() <= 1) return prefixes;
-        final List<String> cand = prefixes;
-        final double[] score = new double[cand.size()];
-        final long[] got = new long[cand.size()];
-        final long[] ms = new long[cand.size()];
-        Thread[] ts = new Thread[cand.size()];
-        for (int i = 0; i < cand.size(); i++) {
-            final int idx = i;
-            ts[i] = new Thread(() -> {
-                String url = join(cand.get(idx), rawUrl);
-                HttpURLConnection conn = null;
-                try {
-                    conn = open(url);
-                    conn.setConnectTimeout(4000);
-                    conn.setReadTimeout(timeoutMs);
-                    conn.setRequestProperty("Accept-Encoding", "identity");
-                    conn.setRequestProperty("Range", "bytes=0-" + (probeBytes - 1));
-                    int code = conn.getResponseCode();
-                    if (code < 200 || code >= 300) return;
-                    InputStream in = conn.getInputStream();
-                    byte[] buf = new byte[64 * 1024];
-                    long start = System.currentTimeMillis();
-                    long read = 0;
-                    while (read < probeBytes) {
-                        int n = in.read(buf);
-                        if (n <= 0) break;
-                        read += n;
-                        if (System.currentTimeMillis() - start > timeoutMs) break;
-                    }
-                    long spent = Math.max(1, System.currentTimeMillis() - start);
-                    got[idx] = read;
-                    ms[idx] = spent;
-                    if (read > 0) score[idx] = read * 1000.0 / spent;
-                    try {
-                        in.close();
-                    } catch (Exception ignored) {
-                    }
-                } catch (Exception ignored) {
-                } finally {
-                    if (conn != null) conn.disconnect();
-                }
-            });
-            ts[i].start();
-        }
-        for (Thread t : ts) {
-            try {
-                t.join(timeoutMs + 3000L);
-            } catch (InterruptedException ignored) {
-            }
-        }
-        List<String> out = new ArrayList<>(cand);
-        // 稳定排序：分数降序，失败（0）自然落底
-        java.util.Collections.sort(out, (a, b) -> {
-            double sa = score[cand.indexOf(a)];
-            double sb = score[cand.indexOf(b)];
-            return Double.compare(sb, sa);
-        });
-        return out;
-    }
-
     /** 查询最新 release，并按 target 挑出本机架构的资产。 */
     public static Release fetchLatest(Target target, String accel) throws Exception {
         String api = "https://api.github.com/repos/" + target.repo + "/releases/latest";
         Exception last = null;
-        for (String prefix : prefixes(accel)) {
+        for (String prefix : new String[]{SYSTEM, ""}) {
             HttpURLConnection conn = null;
             try {
-                conn = open(join(prefix, api));
+                conn = connection(prefix, api);
                 conn.setRequestProperty("Accept", "application/vnd.github+json");
                 int code = conn.getResponseCode();
                 if (code != 200) {
@@ -306,11 +200,14 @@ public class Net {
     }
 
     static HttpURLConnection open(String url) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        return configure((HttpURLConnection) new URL(url).openConnection());
+    }
+
+    static HttpURLConnection configure(HttpURLConnection conn) {
         conn.setConnectTimeout(CONNECT_TIMEOUT);
         conn.setReadTimeout(READ_TIMEOUT);
         conn.setInstanceFollowRedirects(true);
-        conn.setRequestProperty("User-Agent", "MaaFast/1.0 (Android)");
+        conn.setRequestProperty("User-Agent", "MaaFast/1.4 (Android)");
         return conn;
     }
 
@@ -334,10 +231,10 @@ public class Net {
 
     public static String fetchResourceVersion(String accel) throws Exception {
         Exception last = null;
-        for (String prefix : prefixes(accel)) {
+        for (String prefix : new String[]{SYSTEM, ""}) {
             HttpURLConnection conn = null;
             try {
-                conn = open(join(prefix, RESOURCE_VERSION_URL));
+                conn = connection(prefix, RESOURCE_VERSION_URL);
                 conn.setRequestProperty("Accept-Encoding", "identity");
                 int code = conn.getResponseCode();
                 if (code != 200) {
