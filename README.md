@@ -39,6 +39,8 @@ Linux 1.3.2 在 Denial 或装有 Droidloom 的桌面上默认使用 GTK 的 Cair
 
 ## Android
 
+1.4.0 沿用「打开应用」，使用与 Windows 版一致的浅蓝卡片和状态标记。本体和资源下载同时测试系统代理、官方直连与 HTTPS 加速站。每条线路最多采样 512 KiB，共用 4.5 秒测速窗口，按实测速度排序，同速时优先系统代理。支持分段的大包可单独重试失败块；整包回退沿用本轮排名。VPN 的接管范围由 Android 系统和 VPN 配置决定。
+
 打开后选择要更新的应用。可以关闭“优先使用已授权的静默安装”，通过系统安装器手动确认。
 
 - **Root** 可用于更新本体及写入 MaaMeow 的独立增量资源。更新前请退出正在执行的自动化任务。
@@ -52,6 +54,8 @@ Linux 1.3.2 在 Denial 或装有 Droidloom 的桌面上默认使用 GTK 的 Cair
 Windows 2.5.0 可在每行直接启动对应实例。下载时同时测试系统代理、官方直连及可用加速站，优先使用实测最快的线路。运行 `MaaPcHelper.exe`，添加程序路径或拖入快捷方式。先用“检查更新”查看变更，关闭游戏任务后再更新。程序支持记住多个实例、离线安装资源与同版本同步。更多用法见 [Windows 说明](windows/README.md)。
 
 ## 从源码构建
+
+安卓下载回归测试位于 <code>tests/AndroidDownloadTest.java</code>。编译后在独立 JVM 运行 <code>com.jinjin.maafast.AndroidDownloadTest</code>，类路径包含测试类、构建生成的 classes.jar 与 Android 34 的 android.jar，参数为一个尚不存在的测试文件路径。测试使用模拟 HTTPS 响应，验证同时采样、代理失败、直连补块和最终文件内容。
 
 - **Android** 使用根目录的 `src/`、`res/` 和 `AndroidManifest.xml`。设置 ANDROID_SDK_ROOT，准备平台 34、Build Tools 34.0.0 和 35.0.0、JDK 17 或 21。以自己的签名库 `maafast.jks` 和环境变量 `MAAFAST_KS_PASS` 运行 `./build.ps1`。构建脚本按摘要校验 Maven Central 的四个 Shizuku 13.1.5 依赖。自签包无法覆盖其他签名的已安装版本。
 - **Linux** 运行 `python3 build-linux.py`。单文件输出为 `dist/maa-fast-linux.pyz`。测试用 `python3 -m unittest discover -s tests`。
