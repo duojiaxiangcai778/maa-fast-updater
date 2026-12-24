@@ -3,6 +3,29 @@ from pathlib import Path
 api = runpy.run_path(str(Path(__file__).resolve().parents[1]/'linux/__main__.py'),run_name='test_maa')
 
 class LinuxUpdater(unittest.TestCase):
+    def test_open_android_uses_selected_package_and_requires_confirmation(self):
+        from unittest.mock import Mock, patch
+        env = api["open_android"].__globals__
+        with patch.object(env["shutil"], "which", return_value="/usr/bin/droidloomctl"), \
+             patch.object(env["subprocess"], "run", return_value=Mock(returncode=0, stdout=b'{"ok":true}')) as cmd:
+            api["open_android"]("meow")
+            self.assertEqual(cmd.call_args.args[0],
+                ["/usr/bin/droidloomctl", "launch", "com.aliothmoon.maameow", "--json"])
+            with self.assertRaises(ValueError):
+                api["open_android"]("maa")
+            cmd.return_value=Mock(returncode=0, stdout=b'{"ok":false}')
+            with self.assertRaises(RuntimeError):
+                api["open_android"]("end-apk")
+            self.assertEqual(cmd.call_count,2)
+
+    def test_cli_does_not_require_gtk(self):
+        import sys
+        from unittest.mock import patch
+        with patch.dict(sys.modules, {"gi": None, "maa_view": None}):
+            local=runpy.run_path(str(Path(__file__).resolve().parents[1]/"linux/__main__.py"),run_name="cli_smoke")
+            self.assertIn("run",local)
+            self.assertIn("gui",local)
+
     def test_interrupted_workspace_is_reused(self):
         with tempfile.TemporaryDirectory() as td:
             base=Path(td)

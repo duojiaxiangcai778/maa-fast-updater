@@ -5,10 +5,14 @@
 | 使用环境 | 下载文件 | 能更新什么 |
 | --- | --- | --- |
 | Android 9 及以上 | [MAA-fast-updater-1.4.1.apk](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.4.1/MAA-fast-updater-1.4.1.apk) | MaaMeow、MaaEnd 的 APK，以及获得 Root 后的 MaaMeow 资源 |
-| Linux ARM64 或 x86-64 | [maa-fast-linux.pyz](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.4.2/maa-fast-linux.pyz) | Linux 原生包、原生 MAA 资源，或通过 Droidloom 管理 APK 与 MaaMeow 独立资源 |
+| Linux ARM64 或 x86-64 | [maa-fast-linux.pyz](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.4.3/maa-fast-linux.pyz) | Linux 原生包、原生 MAA 资源，或通过 Droidloom 管理 APK 与 MaaMeow 独立资源 |
 | Windows x64 | [MaaPcHelper.exe](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.4.1/MaaPcHelper.exe) | 逐行启动、并发测速、记住路径、离线资源、本机同步和 MaaEnd 稳定版或测试版 |
 
 ## Linux
+
+Linux 1.4.0 沿用 Android 版的浅蓝应用卡片。宽窗左右并排，窄窗上下排列。顶部切换「安卓助手」和「Linux 原生」，每张卡片显示本机版本、最新版本、下载大小和资源更新方式。打开窗口和切换环境时会查询版本，不会自动下载或安装。检查失败可以单独重试。
+
+「全部更新」只更新当前环境里已识别为安装且有新版的应用。未安装的应用可在对应卡片单独安装。Droidloom 中的应用是最新版本时，点「打开应用」可启动该应用。更新资源仍有独立入口。命令行不依赖 GTK，界面没有增加浏览器或 WebGL 依赖。
 
 1.3.4 的更新任务共用一个带归属标记的暂存目录，持有独占锁后才会使用。正常完成或取消时释放，意外中断留下的普通暂存会在下次更新前清理。若发现 `previous` 恢复材料、未知目录或目录链接，则保留现场并暂停更新。旧版遗留的任意目录不会按名称批量删除。Droidloom 资源写入采用固定暂存文件，正式增量仍以原子替换方式更新。
 

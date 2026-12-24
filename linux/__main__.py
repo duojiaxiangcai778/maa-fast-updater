@@ -10,7 +10,7 @@ if Path(__file__).parent.is_dir() and str(Path(__file__).resolve().parent) not i
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 import maa_transfer as transfer
 
-VERSION = "1.3.4"
+VERSION = "1.4.0"
 BASE = Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share") / "maa-fast-updater"
 ARCH = {"amd64": "x86_64", "arm64": "aarch64"}.get(platform.machine().lower(),platform.machine().lower())
 PROJECTS = {"maa": ("MAA 明日方舟", "MaaAssistantArknights/MaaAssistantArknights", "MAA"),
@@ -390,6 +390,22 @@ def launch_event(message):
     except OSError:
         pass
 
+def open_android(k):
+    """Launch only the selected installed Android assistant, on an explicit click."""
+    if k not in ANDROID_PACKAGES:
+        raise ValueError("请选择安卓助手")
+    exe = shutil.which("droidloomctl")
+    if not exe:
+        raise RuntimeError("没有检测到 Droidloom")
+    result = subprocess.run([exe, "launch", ANDROID_PACKAGES[k], "--json"],
+                            capture_output=True, timeout=100)
+    try:
+        report = json.loads(result.stdout)
+    except (ValueError, UnicodeError):
+        report = {}
+    if result.returncode or not isinstance(report, dict) or report.get("ok") is not True:
+        raise RuntimeError("未能打开应用，请检查 Droidloom 和应用安装状态。")
+
 def gui():
     if shutil.which("droidloomctl") or "denial" in os.getenv("XDG_CURRENT_DESKTOP", "").lower():
         os.environ.setdefault("GSK_RENDERER", "cairo")
@@ -405,8 +421,6 @@ def gui():
     class Updater(Gtk.Application):
         def __init__(self):
             super().__init__(application_id="com.jinjin.MaaFastLinux",flags=Gio.ApplicationFlags(0))
-            self.busy=False
-            self.versions = {}
         def do_activate(self):
             try:
                 self.show_main()
@@ -424,100 +438,15 @@ def gui():
                 existing.unminimize()
                 existing.present()
                 return
-            self.win=Gtk.ApplicationWindow(application=self,title="MAA 秒更（Linux）")
-            self.win.set_default_size(840,590)
-            self.win.connect("close-request",self.closing)
-            css=Gtk.CssProvider()
-            style=b"""
-            .maacard {border:1px solid alpha(currentColor,0.17);border-radius:18px;padding:19px;background:alpha(currentColor,0.035);}
-            .maatitle {font-weight:800;font-size:26px;} .maahead {font-weight:700;font-size:18px;}
-            .maasub {opacity:0.8;} .maabtn {border-radius:11px;padding:9px 16px;font-weight:600;}
-            .maastatus {padding:13px 16px;border-radius:12px;background:alpha(@theme_selected_bg_color,0.13);}
-            """
-            css.load_from_data(style)
-            Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(),css,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-            outer=Gtk.ScrolledWindow();outer.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
-            box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=15)
-            for side in ("top","bottom","start","end"):getattr(box,"set_margin_"+side)(24)
-            outer.set_child(box);self.win.set_child(outer)
-            head=Gtk.Box(spacing=10)
-            head.append(self.label("MAA 秒更 · Linux","maatitle",True))
-            head.append(self.label(ARCH+"  ·  "+VERSION,"maasub"));box.append(head)
-            row=Gtk.Box(spacing=12);box.append(row)
-            row.append(self.label("要更新的应用","maahead"))
-            self.mode=Gtk.DropDown.new_from_strings(["Linux 原生助手","安卓助手（Droidloom）"])
-            self.mode.set_hexpand(True)
-            if shutil.which("droidloomctl"):self.mode.set_selected(1)
-            self.mode.connect("notify::selected",self.change)
-            row.append(self.mode)
-            self.dest=self.label("","maasub",True);box.append(self.dest)
-            self.rows=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12);box.append(self.rows)
-            self.status=self.label("检查版本不会安装软件。更新前请先退出目标应用。","maastatus",True)
-            self.status.set_selectable(True);box.append(self.status)
-            self.bar=Gtk.ProgressBar();self.bar.set_visible(False);box.append(self.bar)
-            self.hint=self.label("","maasub",True);box.append(self.hint)
-            self.win.connect("map", lambda *_: launch_event("mapped"))
-            self.change()
+            from types import SimpleNamespace
+            from maa_view import Dashboard
+            self.page = Dashboard(self, SimpleNamespace(
+                ARCH=ARCH, VERSION=VERSION, PROJECTS=PROJECTS, ANDROID_PACKAGES=ANDROID_PACKAGES,
+                BASE=BASE, NATIVE=NATIVE, shutil=shutil, installed_tag=installed_tag, latest=latest,
+                version_state=version_state, state=state, launch_event=launch_event,
+                open_android=open_android, run=run))
+            self.win = self.page.win
             self.win.present()
-        def label(self,text,cls,expand=False):
-            t=Gtk.Label(label=text,xalign=0);t.set_wrap(True);t.set_hexpand(expand);t.add_css_class(cls);return t
-        def closing(self,*_):
-            if self.busy:self.status.set_text("正在写入或下载，请等任务完成后关闭。")
-            return self.busy
-        def change(self,*_):
-            while self.rows.get_first_child():self.rows.remove(self.rows.get_first_child())
-            android=self.mode.get_selected()==1
-            self.dest.set_text("管理平板里的安卓助手。已是最新版时，点击安装也不会重复下载。" if android else "安装位置  "+str(BASE))
-            self.hint.set_text("退出 MaaMeow 后点更新资源，按提示授权一次 Linux 管理员。无需安卓 Root。MaaEnd 资源随 APK 更新。" if android else "仅管理本工具安装的副本。MAA 为原生命令行与资源包，MaaEnd 为官方 Linux 运行包。不会修改 Android 数据。")
-            for k in (("meow","end-apk") if android else NATIVE):
-                a=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10);a.add_css_class("maacard")
-                heading=Gtk.Box(spacing=12);heading.append(self.label(PROJECTS[k][0],"maahead",True))
-                st=state(k)
-                heading.append(self.label((self.versions.get(k, "安卓应用") if android else st.get("tag","未安装")),"maasub"));a.append(heading)
-                controls=Gtk.Box(spacing=9)
-                actions=[("检查版本","check"),("安装或更新","install")]
-                if k in ("maa","meow"):actions.append(("更新资源","resources"))
-                for txt,act in actions:
-                    btn=Gtk.Button(label=txt);btn.add_css_class("maabtn")
-                    if act=="install":btn.add_css_class("suggested-action")
-                    btn.connect("clicked",self.start,k,act);controls.append(btn)
-                a.append(controls)
-                if k=="maa" and st.get("resource"):a.append(self.label("资源  "+st["resource"],"maasub"))
-                self.rows.append(a)
-        def start(self,btn,k,act):
-            if self.busy:return
-            self.busy=True;self.hold();self.mode.set_sensitive(False);self.rows.set_sensitive(False)
-            self.bar.set_visible(True);self.bar.pulse()
-            self.status.set_text("正在查询官方发布信息…")
-            def msg(t):
-                def put():self.status.set_text(t);self.bar.pulse();return False
-                GLib.idle_add(put)
-            def finish(t, installed):
-                if installed:
-                    self.versions[k] = "本机 "+installed
-                self.status.set_text(t);self.busy=False;self.release();self.bar.set_visible(False)
-                self.rows.set_sensitive(True);self.mode.set_sensitive(True);self.change();return False
-            def work():
-                try:
-                    t = run(k, act, msg)
-                    launch_event(f"{k} {act} ok")
-                except transfer.NetworkFailure as exc:
-                    t = str(exc)
-                    launch_event(f"{k} {act} network")
-                except subprocess.TimeoutExpired:
-                    t = "等待系统响应超时，请确认安卓环境已启动后重试。"
-                    launch_event(f"{k} {act} system timeout")
-                except Exception as exc:
-                    t = "未完成 · "+str(exc)[:250]
-                    launch_event(f"{k} {act} failed {type(exc).__name__}")
-                installed = None
-                if k in ANDROID_PACKAGES:
-                    try:
-                        installed = android_version(k)
-                    except Exception:
-                        pass
-                GLib.idle_add(finish, t, installed)
-            threading.Thread(target=work,daemon=False).start()
     GLib.set_prgname("maa-fast-linux")
     GLib.set_application_name("MAA 秒更（Linux）")
     return Updater().run([sys.argv[0]])
