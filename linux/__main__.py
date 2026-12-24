@@ -2,7 +2,7 @@
 """MAA Fast Updater. Run as your normal desktop user. Python 3.10+."""
 from __future__ import annotations
 import argparse, contextlib, hashlib, json, os, platform, re, shutil, stat
-import subprocess, sys, tarfile, tempfile, threading, time, zipfile
+import subprocess, sys, tarfile, threading, time, zipfile
 from pathlib import Path, PurePosixPath
 
 # Both a zipapp and direct source execution are supported.
@@ -10,7 +10,7 @@ if Path(__file__).parent.is_dir() and str(Path(__file__).resolve().parent) not i
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 import maa_transfer as transfer
 
-VERSION = "1.3.3"
+VERSION = "1.3.4"
 BASE = Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share") / "maa-fast-updater"
 ARCH = {"amd64": "x86_64", "arm64": "aarch64"}.get(platform.machine().lower(),platform.machine().lower())
 PROJECTS = {"maa": ("MAA 明日方舟", "MaaAssistantArknights/MaaAssistantArknights", "MAA"),
@@ -241,15 +241,47 @@ def swap(new, final):
         if old.exists():old.rename(final)
         raise
 
+STAGE_MARKER = b"maa-fast-updater workspace v1\n"
+
+def owned_stage(base):
+    """Called only with the per-user update lock. Never glob a user's old directories."""
+    stage = base / ".stage-current"
+    marker = stage / ".owner"
+    previous = stage / "previous"
+    if stage.is_symlink():
+        raise RuntimeError("暂存路径是链接，已停止")
+    if stage.exists():
+        if (not stage.is_dir() or marker.is_symlink() or not marker.is_file()
+                or marker.stat().st_size != len(STAGE_MARKER) or marker.read_bytes() != STAGE_MARKER):
+            raise RuntimeError("无法确认暂存目录归属，已保留 "+str(stage))
+        if previous.is_symlink() or previous.exists():
+            raise RuntimeError("上次更新尚有恢复材料，请先检查 "+str(previous))
+        shutil.rmtree(stage)
+    stage.mkdir(mode=0o700)
+    marker.write_bytes(STAGE_MARKER)
+    return stage
+
 @contextlib.contextmanager
 def workspace():
     import fcntl
     if os.geteuid()==0:raise RuntimeError("请使用普通用户运行")
     BASE.mkdir(parents=True,exist_ok=True,mode=0o700)
-    with (BASE/".lock").open("a") as f:
+    if BASE.is_symlink():raise RuntimeError("更新目录是链接，已停止")
+    fd=os.open(BASE/".lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd,"a") as f:
         try:fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError: raise RuntimeError("已有更新任务正在进行")
-        with tempfile.TemporaryDirectory(prefix=".stage-",dir=BASE) as d:yield Path(d)
+        stage = owned_stage(BASE)
+        try:
+            yield stage
+        except BaseException:
+            # A failed swap may have left the sole old installation here.
+            previous = stage / "previous"
+            if not (previous.is_symlink() or previous.exists()):
+                shutil.rmtree(stage)
+            raise
+        else:
+            shutil.rmtree(stage)
 
 def install_native(k, path, info, temp, progress):
     final=ensure_target(k)

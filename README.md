@@ -5,10 +5,12 @@
 | 使用环境 | 下载文件 | 能更新什么 |
 | --- | --- | --- |
 | Android 9 及以上 | [MAA-fast-updater-1.4.1.apk](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.4.1/MAA-fast-updater-1.4.1.apk) | MaaMeow、MaaEnd 的 APK，以及获得 Root 后的 MaaMeow 资源 |
-| Linux ARM64 或 x86-64 | [maa-fast-linux.pyz](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.3.3/maa-fast-linux.pyz) | Linux 原生包、原生 MAA 资源，或通过 Droidloom 管理 APK 与 MaaMeow 独立资源 |
+| Linux ARM64 或 x86-64 | [maa-fast-linux.pyz](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.4.2/maa-fast-linux.pyz) | Linux 原生包、原生 MAA 资源，或通过 Droidloom 管理 APK 与 MaaMeow 独立资源 |
 | Windows x64 | [MaaPcHelper.exe](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.4.1/MaaPcHelper.exe) | 逐行启动、并发测速、记住路径、离线资源、本机同步和 MaaEnd 稳定版或测试版 |
 
 ## Linux
+
+1.3.4 的更新任务共用一个带归属标记的暂存目录，持有独占锁后才会使用。正常完成或取消时释放，意外中断留下的普通暂存会在下次更新前清理。若发现 `previous` 恢复材料、未知目录或目录链接，则保留现场并暂停更新。旧版遗留的任意目录不会按名称批量删除。Droidloom 资源写入采用固定暂存文件，正式增量仍以原子替换方式更新。
 
 用普通用户运行 `python3 maa-fast-linux.pyz`。需要 Python 3.10 以上，图形界面还需 GTK 4 和 PyGObject。Fedora 可用 `sudo dnf install python3-gobject gtk4`。命令行无需图形库。
 

@@ -1,5 +1,5 @@
 """MaaMeow MAAPAK v1 delta generation. Runs without Linux root."""
-import io, json, os, re, stat, struct, sys, tempfile, zipfile, zlib
+import io, json, os, re, stat, struct, sys, zipfile, zlib
 from pathlib import Path, PurePosixPath
 from datetime import datetime
 
@@ -161,7 +161,14 @@ def commit(data, root):
         check(not root.is_symlink() and root.is_dir(), "资源目录异常")
     dest = root/PACK
     check(not dest.is_symlink())
-    fd, tmp = tempfile.mkstemp(dir=root, prefix=".maa-update-")
+    # The caller holds the updater workspace lock. Reuse just one private
+    # staging name, even when the previous process was killed before rename.
+    tmp = root/".maa-update-incoming"
+    check(not tmp.is_symlink(), "暂存文件是链接")
+    if tmp.exists():
+        check(tmp.is_file() and tmp.stat().st_nlink == 1, "暂存文件类型异常")
+        tmp.unlink()
+    fd = os.open(tmp, os.O_WRONLY | os.O_EXCL | os.O_CREAT, 0o600)
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
@@ -171,7 +178,7 @@ def commit(data, root):
         os.replace(tmp, dest)
         check(dest.read_bytes() == data)
     finally:
-        Path(tmp).unlink(missing_ok=True)
+        tmp.unlink(missing_ok=True)
 
 def apply(apk, archive, root):
     old = Path(root)/"files/maa/ro"/PACK

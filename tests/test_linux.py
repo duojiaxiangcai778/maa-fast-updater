@@ -3,6 +3,43 @@ from pathlib import Path
 api = runpy.run_path(str(Path(__file__).resolve().parents[1]/'linux/__main__.py'),run_name='test_maa')
 
 class LinuxUpdater(unittest.TestCase):
+    def test_interrupted_workspace_is_reused(self):
+        with tempfile.TemporaryDirectory() as td:
+            base=Path(td)
+            unrelated=base/".stage-old"; unrelated.mkdir()
+            (unrelated/"mine").write_text("untouched")
+            for n in range(6):
+                stage=api["owned_stage"](base)
+                self.assertEqual({p.name for p in stage.iterdir()},{".owner"})
+                (stage/"resource.zip").write_bytes(b"incomplete")
+            self.assertEqual((unrelated/"mine").read_text(),"untouched")
+            self.assertEqual(len(list(base.glob(".stage-*"))),2)
+
+    def test_unowned_or_recoverable_workspace_preserved(self):
+        with tempfile.TemporaryDirectory() as td:
+            base=Path(td)
+            stage=base/".stage-current";stage.mkdir()
+            with self.assertRaises(RuntimeError):api["owned_stage"](base)
+            stage.rmdir();stage=api["owned_stage"](base)
+            previous=stage/"previous";previous.mkdir()
+            (previous/"settings.json").write_text("keep")
+            with self.assertRaises(RuntimeError):api["owned_stage"](base)
+            self.assertEqual((previous/"settings.json").read_text(),"keep")
+
+    @unittest.skipUnless(os.name=="posix","Linux file locking")
+    def test_locked_workspace_and_unfinished_rollback(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as td, patch.dict(api["run"].__globals__, {"BASE":Path(td)}):
+            with api["workspace"]() as stage:
+                with self.assertRaises(RuntimeError):
+                    with api["workspace"]():pass
+            self.assertFalse(stage.exists())
+            with self.assertRaises(OSError):
+                with api["workspace"]() as stage:
+                    (stage/"previous").mkdir()
+                    raise OSError("failed rollback")
+            self.assertTrue((stage/"previous").is_dir())
+
     def test_release_matrix(self):
         for project in api['PROJECTS']:
             for arch in ['aarch64','x86_64']:
@@ -68,6 +105,10 @@ class MeowDelta(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             m["commit"](blob, Path(d))
             self.assertEqual((Path(d)/"files/maa/ro/maa_overlay.pak").read_bytes(),blob)
+            stale=Path(d)/"files/maa/ro/.maa-update-incoming"
+            stale.write_bytes(b"incomplete")
+            m["commit"](blob, Path(d))
+            self.assertFalse(stale.exists())
 
 
 class StartupTests(unittest.TestCase):
