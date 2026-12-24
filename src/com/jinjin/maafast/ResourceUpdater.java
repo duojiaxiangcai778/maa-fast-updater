@@ -112,7 +112,16 @@ public final class ResourceUpdater {
         return "nsenter -t 1 -m -- sh -c '" + cmd.replace("'", "'\\''") + "'";
     }
 
-    public static Status probe(Context ctx, String pkg, File workDir) {
+    static synchronized void cleanIdle(File workDir) {
+        UpdateCache.cleanResources(workDir, null);
+    }
+
+    public static synchronized Status probe(Context ctx, String pkg, File workDir) {
+        try { return probeLocked(ctx, pkg, workDir); }
+        finally { UpdateCache.cleanResources(workDir, null); }
+    }
+
+    private static Status probeLocked(Context ctx, String pkg, File workDir) {
         Status s = new Status();
         s.rootOk = RootInstaller.available();
         try {
@@ -146,7 +155,13 @@ public final class ResourceUpdater {
      *
      * @param zipOverride 可传入已下载好的 zip（null 则按加速前缀现下）
      */
-    public static Result apply(Context ctx, String pkg, String accel, File workDir,
+    public static synchronized Result apply(Context ctx, String pkg, String accel, File workDir,
+                               File zipOverride, Listener l, Downloader.Listener dl) throws Exception {
+        try { return applyLocked(ctx, pkg, accel, workDir, zipOverride, l, dl); }
+        finally { UpdateCache.cleanResources(workDir, zipOverride); }
+    }
+
+    private static Result applyLocked(Context ctx, String pkg, String accel, File workDir,
                                File zipOverride, Listener l, Downloader.Listener dl) throws Exception {
         if (!RootInstaller.available()) {
             throw new Exception("资源更新需要 root：overlay 包必须写进 MAA 的应用私有目录");
@@ -418,12 +433,9 @@ public final class ResourceUpdater {
     /** 轻量留痕：cacheDir/resource_update.log，排查写入是否真的落地 */
     static void log(Context ctx, String msg) {
         try {
-            File f = new File(ctx.getCacheDir(), "resource_update.log");
-            java.io.FileWriter w = new java.io.FileWriter(f, true);
             String ts = new java.text.SimpleDateFormat("MM-dd HH:mm:ss", Locale.US)
                     .format(new java.util.Date());
-            w.write(ts + " " + msg + "\n");
-            w.close();
+            UpdateCache.append(ctx.getCacheDir(), ts + " " + msg);
         } catch (Exception ignored) {
         }
     }

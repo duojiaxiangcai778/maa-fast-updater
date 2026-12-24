@@ -216,10 +216,13 @@ partial class Helper
             expect(!File.Exists(Path.Combine(a, "starts.txt")) && !File.Exists(Path.Combine(b, "starts.txt")),
                 "offline install launches neither executable");
             expect(File.ReadAllText(Path.Combine(a, @"config\local.txt")) == "keep", "preserve config");
-            int backups = Directory.GetDirectories(root, "*.backup-*").Length;
+            string previous = hashFile(rollbackFile(a));
+            expect(!Directory.GetDirectories(root, "*.backup-*").Any() && File.Exists(rollbackFile(b))
+                && rollbackFile(a) != rollbackFile(b), "separate helper-owned archives, no installation siblings");
             await h.execute(5);
-            expect(h.resultCode == 0 && Directory.GetDirectories(root, "*.backup-*").Length == backups,
-                "no-change install produces no new backups");
+            expect(h.resultCode == 0 && hashFile(rollbackFile(a)) == previous,
+                "no-change install preserves last rollback archive");
+            storageTests(root);
             string stage = Path.Combine(root, "end-stage");
             putFile(Path.Combine(stage, "interface.json"), endJson("v3.5.1-rc.1"));
             var endTarget = inspect(binary(end));
@@ -228,6 +231,8 @@ partial class Helper
                 !isRunning(end) && File.ReadAllText(Path.Combine(end, "starts.txt")) == startsBeforeInstall,
                 "MaaEnd installation stays closed");
             rejects(() => h.apply(stage, endTarget, true), "reject changed MaaEnd version");
+            expect(File.Exists(rollbackFile(end)) && hashFile(rollbackFile(a)) == previous,
+                "MaaEnd does not displace an independent MAA backup");
 
             // Only the inert test fixture is ever started or stopped.
             string stageA = Path.Combine(root, "stage-a");

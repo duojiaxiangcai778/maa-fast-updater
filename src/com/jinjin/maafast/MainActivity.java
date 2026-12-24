@@ -85,6 +85,7 @@ public class MainActivity extends Activity {
         rikka.shizuku.Shizuku.addRequestPermissionResultListener(shizResult);
         rikka.shizuku.Shizuku.addBinderReceivedListenerSticky(shizConnected);
         rikka.shizuku.Shizuku.addBinderDeadListener(shizDead);
+        pool.execute(this::trimUpdateCache);
         detectRootAsync();
         checkAll();
     }
@@ -166,7 +167,7 @@ public class MainActivity extends Activity {
         root.addView(header, margins(0, 0, dp(20), 0));
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("v1.4.0   ·   Android   ·   多源加速");
+        subtitle.setText("v1.4.1   ·   Android   ·   多源加速");
         subtitle.setTextColor(SUB);
         subtitle.setTextSize(12);
         subtitle.setPadding(0, dp(2), 0, 0);
@@ -781,7 +782,31 @@ public class MainActivity extends Activity {
         });
     }
 
+    private static String officialSigner(Target target) {
+        return "meow".equals(target.kind)
+                ? "09bf3f06e609e6a90a03213d688ae30f5ed17b57a1a28de31d502241b49b1ebe"
+                : "76c75d2c5d5e74d6dddabe4436bf6e13d8884ce530c0b906ed3bf2dfcacb9216";
+    }
+
+    private void trimUpdateCache() {
+        ResourceUpdater.cleanIdle(getCacheDir());
+        for (Target target : Target.all()) {
+            try {
+                String installed = installedCertSha256(target.pkg);
+                String expected = installed != null ? installed : officialSigner(target);
+                UpdateCache.sweep(getCacheDir(), target.kind, file -> {
+                    PackageInfo pi = getPackageManager().getPackageArchiveInfo(
+                            file.getAbsolutePath(), PackageManager.GET_SIGNING_CERTIFICATES);
+                    return pi != null && target.pkg.equals(pi.packageName) &&
+                            expected.equals(certSha256(pi)) ? pi.getLongVersionCode() : -1;
+                });
+            } catch (Exception ignored) { /* leave inaccessible caches alone */ }
+        }
+    }
+
     private void startUpdate(Card c) {
+        final Release release = c.release;
+        if (release == null || !release.hasAsset) return;
         final String accel = accel();
         final boolean silent = silentSwitch == null || silentSwitch.isChecked();
         ui.post(() -> {
@@ -796,17 +821,10 @@ public class MainActivity extends Activity {
         });
         pool.submit(() -> {
             try {
-                File dir = new File(getCacheDir(), "verified-apks");
-                if(!dir.isDirectory() && !dir.mkdirs()) throw new Exception("无法创建应用下载目录");
-                File dest = new File(dir, c.release.assetName);
-                File ok = null;
-                if (dest.exists() && c.release.size > 0 && dest.length() == c.release.size) {
-                    ui.post(() -> c.status.setText("使用已下载的安装包…"));
-                    ok = dest;
-                } else {
-                    if (dest.exists()) dest.delete();
-                    Downloader.Result res = Downloader.downloadFast(c.release.url, dest, accel,
-                            c.release.size, new Downloader.Listener() {
+                final File apk = UpdateCache.obtain(getCacheDir(), c.target.kind,
+                        release.assetName, release.size, dest ->
+                        Downloader.downloadFast(release.url, dest, accel,
+                            release.size, new Downloader.Listener() {
                             @Override public void onRoute(String message) {
                                 ui.post(() -> c.status.setText(message));
                             }
@@ -826,16 +844,14 @@ public class MainActivity extends Activity {
                                 public void onRetry(String prefix, String reason) {
                                     ui.post(() -> c.status.setText("线路异常，正在切换 · " + Net.label(prefix)));
                                 }
-                            });
-                    ok = res.file;
-                }
-                final File apk = ok;
+                            }), candidate -> {
+                    ui.post(() -> c.status.setText("校验安装包…"));
+                    verify(c, release, candidate);
+                });
                 ui.post(() -> {
                     c.bar.setProgress(1000);
                     c.state = Card.INSTALLING;
-                    c.status.setText("校验安装包…");
                 });
-                verify(c, apk);
                 boolean root=silent && RootInstaller.available();
                 boolean shiz=silent && !root && ShizukuInstaller.ready();
                 ui.post(() -> c.status.setText(root ? "正在通过 Root 安装…" : shiz ? "正在通过 Shizuku 安装…" : "请手动确认系统安装…"));
@@ -889,27 +905,25 @@ public class MainActivity extends Activity {
         ui.postDelayed(() -> checkAll(), 1200);
     }
 
-    private void verify(Card c, File apk) throws Exception {
+    private void verify(Card c, Release release, File apk) throws Exception {
         PackageManager pm = getPackageManager();
         PackageInfo arc = pm.getPackageArchiveInfo(apk.getAbsolutePath(),
                 PackageManager.GET_SIGNING_CERTIFICATES);
-        if (c.release.digest != null && c.release.digest.matches("sha256:[0-9a-fA-F]{64}")) {
+        if (release.digest != null && release.digest.matches("sha256:[0-9a-fA-F]{64}")) {
             MessageDigest sum=MessageDigest.getInstance("SHA-256");
             try(FileInputStream in=new FileInputStream(apk)){
                 byte[] buf=new byte[65536];int n;while((n=in.read(buf))>0)sum.update(buf,0,n);
             }
             StringBuilder hex=new StringBuilder("sha256:");
             for(byte x:sum.digest())hex.append(String.format(Locale.ROOT,"%02x",x&255));
-            if(!hex.toString().equalsIgnoreCase(c.release.digest))throw new Exception("官方发布摘要不一致，已停止安装");
+            if(!hex.toString().equalsIgnoreCase(release.digest))throw new Exception("官方发布摘要不一致，已停止安装");
         } else if(!c.installed) throw new Exception("首次安装缺少官方 SHA-256，请改用官方发布页");
         if (arc == null) throw new Exception("安装包无法解析，可能下载不完整");
         if (!c.target.pkg.equals(arc.packageName)) {
             throw new Exception("包名不符：" + arc.packageName);
         }
         if (!c.installed) {
-            String expected="meow".equals(c.target.kind)
-                    ? "09bf3f06e609e6a90a03213d688ae30f5ed17b57a1a28de31d502241b49b1ebe"
-                    : "76c75d2c5d5e74d6dddabe4436bf6e13d8884ce530c0b906ed3bf2dfcacb9216";
+            String expected=officialSigner(c.target);
             if(!expected.equals(certSha256(arc))) throw new Exception("首次安装签名与已验证官方版本不同，请核实发布来源");
         }
         if (c.installed && arc.getLongVersionCode() < c.installedCode) {

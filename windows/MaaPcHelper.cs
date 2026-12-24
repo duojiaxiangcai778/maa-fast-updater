@@ -17,7 +17,7 @@ using System.Threading.Tasks;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 
-[assembly: System.Reflection.AssemblyVersion("2.5.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.5.1.0")]
 partial class Helper : Window
 {
     static string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaaPcHelper");
@@ -370,7 +370,7 @@ partial class Helper : Window
         cell(head, 0, new Image { Source = art, Width = 54, Height = 54, HorizontalAlignment = HorizontalAlignment.Left });
         var titles = cell(head, 1, stack());
         add(titles, txt("MAA 更新助手", 23, "122748", true));
-        add(titles, txt("v2.5   ·   Windows x64   ·   多源加速", 12, "526989"), 0, 2);
+        add(titles, txt("v2.5.1   ·   Windows x64   ·   多源加速", 12, "526989"), 0, 2);
         cache = cell(head, 2, txt("", 12, "506682"));
         cache.HorizontalAlignment = HorizontalAlignment.Right;
         cache.Margin = new Thickness(0, 0, 8, 0);
@@ -503,7 +503,7 @@ partial class Helper : Window
         var r = (HttpWebRequest)WebRequest.Create(url);
         r.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
         r.Proxy = proxy;
-        r.UserAgent = "MaaPcHelper/2.5";
+        r.UserAgent = "MaaPcHelper/2.5.1";
         r.Timeout = proxy == null ? 18000 : 5500;
         r.ReadWriteTimeout = 30000;
         if (owner != null)
@@ -690,7 +690,7 @@ partial class Helper : Window
     {
         var req = (HttpWebRequest)WebRequest.Create(route.Url);
         req.Proxy = route.Proxy;
-        req.UserAgent = "MaaPcHelper/2.5";
+        req.UserAgent = "MaaPcHelper/2.5.1";
         req.Timeout = 8500;
         req.ReadWriteTimeout = 9000;
         req.ServicePoint.ConnectionLimit = 16;
@@ -1178,72 +1178,6 @@ partial class Helper : Window
                 throw new Exception("目标含链接，已停止：" + x);
     }
 
-    static int install(string stage, string p, bool res)
-    {
-        if (isRunning(p))
-            throw new Exception("目标还在运行，请完全退出后重试。");
-        string backup = p + ".backup-" + DateTime.Now.ToString("yyyyMMdd-HHmmssfff");
-        var changed = new List<string>();
-        var existed = new HashSet<string>();
-        bool keep = isEnd(p) || res || String.CompareOrdinal(date(p), date(stage)) <= 0;
-        try
-        {
-            foreach (string f in Directory.GetFiles(stage, "*", SearchOption.AllDirectories).OrderBy(x => x.EndsWith(marker) ? 1 : 0))
-            {
-                string r = f.Substring(stage.Length + 1);
-                if (!keep && resource(r) && File.Exists(p + "\\" + r) && File.GetLastWriteTimeUtc(p + "\\" + r) == File.GetLastWriteTimeUtc(p + marker))
-                    continue;
-                string target = safe(p, r);
-                guard(target);
-                if (same(f, target))
-                    continue;
-                if (File.Exists(target))
-                {
-                    string b = safe(backup, r);
-                    Directory.CreateDirectory(Path.GetDirectoryName(b));
-                    File.Copy(target, b);
-                    existed.Add(r);
-                }
-
-                Directory.CreateDirectory(Path.GetDirectoryName(target));
-                changed.Add(r);
-                File.Copy(f, target, true);
-            }
-        }
-        catch (Exception ex)
-        {
-            bool ok = true;
-            changed.Reverse();
-            foreach (var r in changed)
-                try
-                {
-                    if (existed.Contains(r))
-                        File.Copy(backup + "\\" + r, p + "\\" + r, true);
-                    else
-                        File.Delete(p + "\\" + r);
-                }
-                catch
-                {
-                    ok = false;
-                }
-
-            throw new Exception(ex.Message + (ok ? "\n已回退本次修改。" : "\n请检查备份：" + backup));
-        }
-
-        return changed.Count;
-    }
-
-    static void log(string message)
-    {
-        try
-        {
-            File.AppendAllText(Path.Combine(home, "更新记录.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + message + Environment.NewLine);
-        }
-        catch
-        {
-        }
-    }
-
     static Process[] targets(string p)
     {
         var result = new List<Process>();
@@ -1556,7 +1490,7 @@ partial class Helper : Window
             foreach (var item in maa)
             {
                 string p = item.Dir;
-                string stage = Path.Combine(home, Guid.NewGuid().ToString("N"));
+                string stage = beginStage();
                 try
                 {
                     Directory.CreateDirectory(stage);
@@ -1626,14 +1560,7 @@ partial class Helper : Window
                 }
                 finally
                 {
-                    try
-                    {
-                        if (Directory.Exists(stage))
-                            Directory.Delete(stage, true);
-                    }
-                    catch
-                    {
-                    }
+                    endStage();
                 }
             }
         }
@@ -1644,6 +1571,7 @@ partial class Helper : Window
         }
         finally
         {
+            if (mode != 7) maintainStorage();
             string checkMessage = status.Text;
             pending = null;
             stop.Visibility = Visibility.Collapsed;
@@ -1678,6 +1606,17 @@ partial class Helper : Window
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
         Directory.CreateDirectory(home);
         System.Threading.ThreadPool.SetMinThreads(24, 24);
+        if (args.Length == 1 && args[0] == "--clean-cache")
+        {
+            bool exclusive;
+            using (var guardMutex = new System.Threading.Mutex(true, "MaaPcHelper_v1", out exclusive))
+            {
+                if (!exclusive) { Environment.ExitCode = 3; return; }
+                try { clearStage(); tidyCache(); }
+                catch (Exception error) { log("清理失败：" + error.Message); Environment.ExitCode = 1; }
+            }
+            return;
+        }
         var app = new Application();
         if (args.Length == 1 && args[0] == "--bench")
         {
@@ -1708,7 +1647,7 @@ partial class Helper : Window
                         app.Dispatcher.BeginInvoke(new Action(() => startQuick(app, mode)));
                         Environment.ExitCode = app.Run();
                     }
-                    else app.Run(new Helper());
+                    else { maintainStorage(); app.Run(new Helper()); }
                 }
                 catch (Exception error)
                 {

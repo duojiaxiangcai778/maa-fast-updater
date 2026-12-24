@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -93,7 +93,7 @@ partial class Helper
         }
         if(cancel)throw new OperationCanceledException();
         var file=download(a.browser_download_url,a.name,a.size,a);
-        string stage=Path.Combine(home,Guid.NewGuid().ToString("N"));
+        string stage=beginStage();
         try{
             say("正在验证并解压 MaaEnd 本体和资源…");
             unpackEnd(file,stage,a);
@@ -107,6 +107,6 @@ partial class Helper
             ensureUnchanged(item);
             Dispatcher.Invoke(new Action(()=>stop.Visibility=System.Windows.Visibility.Collapsed));
             return apply(stage, item, true) > 0;
-        }finally{if(Directory.Exists(stage))Directory.Delete(stage,true);}
+        }finally{endStage();}
     }
 }

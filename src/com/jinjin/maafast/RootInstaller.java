@@ -51,11 +51,11 @@ public class RootInstaller {
     /** 成功返回 null，失败返回错误说明。 */
     public static String install(String apkPath) {
         String su = resolveSu();
-        String remote = "/data/local/tmp/maafast_" + System.currentTimeMillis() + ".apk";
-        String copy = "cp -f '" + apkPath + "' '" + remote + "' && chmod 644 '" + remote + "'";
-        String copyOut = exec(su, copy);
-        if (copyOut == null) return "su 无法执行";
-        String out = exec(su, "pm install -r '" + remote + "'; echo __RC=$?; rm -f '" + remote + "'");
+        // Stream the verified file. A second, timestamped copy can survive an interrupted install.
+        long bytes = new java.io.File(apkPath).length();
+        if (bytes <= 0) return "安装包不存在或为空";
+        String quoted = "'" + apkPath.replace("'", "'\\''") + "'";
+        String out = exec(su, "pm install -r -S " + bytes + " - < " + quoted + "; echo __RC=$?");
         if (out == null) return "执行 pm install 失败（su 不可用）";
         String lower = out.toLowerCase();
         boolean ok = out.contains("Success") || out.contains("__RC=0");
