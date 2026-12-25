@@ -207,7 +207,7 @@ public class Net {
         conn.setConnectTimeout(CONNECT_TIMEOUT);
         conn.setReadTimeout(READ_TIMEOUT);
         conn.setInstanceFollowRedirects(true);
-        conn.setRequestProperty("User-Agent", "MaaFast/1.4.1 (Android)");
+        conn.setRequestProperty("User-Agent", "MaaFast/1.4.2 (Android)");
         return conn;
     }
 

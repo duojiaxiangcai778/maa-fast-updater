@@ -167,7 +167,7 @@ public class MainActivity extends Activity {
         root.addView(header, margins(0, 0, dp(20), 0));
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("v1.4.1   ·   Android   ·   多源加速");
+        subtitle.setText("v1.4.2   ·   Android   ·   多源加速");
         subtitle.setTextColor(SUB);
         subtitle.setTextSize(12);
         subtitle.setPadding(0, dp(2), 0, 0);

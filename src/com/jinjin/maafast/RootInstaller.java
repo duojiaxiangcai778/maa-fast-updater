@@ -3,7 +3,7 @@ package com.jinjin.maafast;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 
-/** root 侧静默安装：先把包搬到 /data/local/tmp，再交给 pm。 */
+/** Root 静默安装，直接从已校验的私有缓存向 pm 提供标准输入。 */
 public class RootInstaller {
 
     private static final String[] SU_PATHS = {
@@ -50,21 +50,22 @@ public class RootInstaller {
 
     /** 成功返回 null，失败返回错误说明。 */
     public static String install(String apkPath) {
-        String su = resolveSu();
-        // Stream the verified file. A second, timestamped copy can survive an interrupted install.
-        long bytes = new java.io.File(apkPath).length();
-        if (bytes <= 0) return "安装包不存在或为空";
-        String quoted = "'" + apkPath.replace("'", "'\\''") + "'";
-        String out = exec(su, "pm install -r -S " + bytes + " - < " + quoted + "; echo __RC=$?");
-        if (out == null) return "执行 pm install 失败（su 不可用）";
-        String lower = out.toLowerCase();
-        boolean ok = out.contains("Success") || out.contains("__RC=0");
-        if (!out.contains("Success") && (lower.contains("failure") || lower.contains("error")
-                || lower.contains("exception") || lower.contains("denied"))) {
-            ok = false;
+        java.io.File apk = new java.io.File(apkPath);
+        long bytes = apk.length();
+        if (!apk.isFile() || bytes <= 0) return "安装包不存在或为空";
+        try {
+            Process p = new ProcessBuilder(resolveSu(), "-c", PmInstall.rootCommand(apkPath, bytes))
+                    .redirectErrorStream(true).start();
+            try {
+                String output = PmInstall.readOutput(p);
+                return PmInstall.error(p.waitFor(), output);
+            } finally { p.destroy(); }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "Root 安装已中断";
+        } catch (java.io.IOException e) {
+            return "无法执行 Root 安装：" + e.getMessage();
         }
-        if (ok) return null;
-        return out.trim();
     }
 
     private static String resolveSu() {

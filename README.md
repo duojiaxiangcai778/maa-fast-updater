@@ -4,7 +4,7 @@
 
 | 使用环境 | 下载文件 | 能更新什么 |
 | --- | --- | --- |
-| Android 9 及以上 | [MAA-fast-updater-1.4.1.apk](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.4.1/MAA-fast-updater-1.4.1.apk) | MaaMeow、MaaEnd 的 APK，以及获得 Root 后的 MaaMeow 资源 |
+| Android 9 及以上 | 当前源码构建为 `MAA-fast-updater-1.4.2.apk`，已发布版本见[下载页](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/latest) | MaaMeow、MaaEnd 的 APK，以及获得 Root 后的 MaaMeow 资源 |
 | Linux ARM64 或 x86-64 | [maa-fast-linux.pyz](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.4.3/maa-fast-linux.pyz) | Linux 原生包、原生 MAA 资源，或通过 Droidloom 管理 APK 与 MaaMeow 独立资源 |
 | Windows x64 | [MaaPcHelper.exe](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.4.1/MaaPcHelper.exe) | 逐行启动、并发测速、记住路径、离线资源、本机同步和 MaaEnd 稳定版或测试版 |
 
@@ -45,6 +45,8 @@ Linux 1.3.2 在 Denial 或装有 Droidloom 的桌面上默认使用 GTK 的 Cair
 
 ## Android
 
+1.4.2 修复部分安卓设备更新 MaaEnd 或 MaaMeow 时出现的 `Unknown option -`。Root 和 Shizuku 静默安装都改为只传入 APK 字节数，由系统从标准输入读取。失败时优先显示安装器返回的原因。覆盖安装新版助手后，点对应应用的更新按钮即可。原安装包仍在缓存且通过校验时会直接复用，无需重新下载。
+
 1.4.1 在应用私有缓存中为 MaaMeow 和 MaaEnd 各保留一份已校验的 APK。启动时按包名、签名和安卓版本号整理旧缓存。下载或校验失败时保留原有可用包，系统安装器仍可读取刚校验的文件。资源检查和更新结束会清理临时 ZIP、增量副本及分片，资源日志最多 256 KiB。不会清理手机的下载目录、聊天附件、正式资源或用户设置。
 
 1.4.0 沿用「打开应用」，使用与 Windows 版一致的浅蓝卡片和状态标记。本体和资源下载同时测试系统代理、官方直连与 HTTPS 加速站。每条线路最多采样 512 KiB，共用 4.5 秒测速窗口，按实测速度排序，同速时优先系统代理。支持分段的大包可单独重试失败块；整包回退沿用本轮排名。VPN 的接管范围由 Android 系统和 VPN 配置决定。
@@ -64,6 +66,8 @@ Windows 2.5.1 在 `%LOCALAPPDATA%\MaaPcHelper\Backups` 为各安装实例分别�
 Windows 2.5.0 可在每行直接启动对应实例。下载时同时测试系统代理、官方直连及可用加速站，优先使用实测最快的线路。运行 `MaaPcHelper.exe`，添加程序路径或拖入快捷方式。先用“检查更新”查看变更，关闭游戏任务后再更新。程序支持记住多个实例、离线安装资源与同版本同步。更多用法见 [Windows 说明](windows/README.md)。
 
 ## 从源码构建
+
+安装回归测试位于 `tests/AndroidInstallTest.java`。按下方相同的类路径运行 `com.jinjin.maafast.AndroidInstallTest`，无需传参或连接手机。检查 Root 文件重定向、Shizuku 用户范围、输入长度和安装结果判定，覆盖单独的横杠导致的解析异常。
 
 `tests/AndroidCacheTest.java` 可用同一类路径运行 `com.jinjin.maafast.AndroidCacheTest`，传入一个尚不存在的测试目录。覆盖版本轮换、下载失败、校验失败、资源清理、日志上限及并发访问。
 

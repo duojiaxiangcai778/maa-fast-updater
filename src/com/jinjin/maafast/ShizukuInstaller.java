@@ -42,7 +42,7 @@ public final class ShizukuInstaller extends Binder {
         if (!ready()) throw new IOException("Shizuku 尚未授权");
         Link link=new Link();
         Shizuku.UserServiceArgs args=new Shizuku.UserServiceArgs(new ComponentName(ctx,ShizukuInstaller.class))
-                .daemon(false).processNameSuffix("installer").debuggable(false).version(6);
+                .daemon(false).processNameSuffix("installer").debuggable(false).version(9);
         Parcel req=Parcel.obtain(), reply=Parcel.obtain();
         try (ParcelFileDescriptor fd=ParcelFileDescriptor.open(apk,ParcelFileDescriptor.MODE_READ_ONLY)) {
             Shizuku.bindUserService(args,link);
@@ -59,14 +59,6 @@ public final class ShizukuInstaller extends Binder {
             reply.recycle(); req.recycle();
         }
     }
-    private static String output(Process p) throws IOException {
-        StringBuilder b=new StringBuilder();
-        try(BufferedReader r=new BufferedReader(new InputStreamReader(p.getInputStream(),"UTF-8"))){
-            String s;
-            while((s=r.readLine())!=null) if(b.length()<2048) b.append(s).append('\n');
-        }
-        return b.toString().trim();
-    }
     @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
         if(code==16777114) { android.os.Process.killProcess(android.os.Process.myPid()); return true; }
         if(code!=INSTALL) return super.onTransact(code,data,reply,flags);
@@ -79,18 +71,21 @@ public final class ShizukuInstaller extends Binder {
         try(ParcelFileDescriptor fd=data.readFileDescriptor()) {
             if(uid<10000 || fd==null || fd.getStatSize()<=0 || fd.getStatSize()>1500000000L) throw new IOException("安装文件无效");
             Process q=new ProcessBuilder("/system/bin/cmd","package","list","packages","--uid",String.valueOf(uid)).redirectErrorStream(true).start();
-            String caller=output(q);
+            String caller=PmInstall.readOutput(q);
             if(q.waitFor()!=0 || !caller.matches("(?s).*package:com\\.jinjin\\.maafast(?:\\s.*|$)")) throw new SecurityException("请求来源无效");
             long size=fd.getStatSize();
-            Process p=new ProcessBuilder("/system/bin/pm","install","-r","--user",String.valueOf(uid/100000),"-S",String.valueOf(size),"-").redirectErrorStream(true).start();
+            Process p=new ProcessBuilder(PmInstall.command(size,uid/100000)).redirectErrorStream(true).start();
             try {
+                IOException writeError=null;
                 try(InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(fd); OutputStream out=p.getOutputStream()){
                     byte[] buf=new byte[65536]; int n;long count=0;
                     while((n=in.read(buf))!=-1){ out.write(buf,0,n);count+=n; }
                     if(count!=size) throw new IOException("安装包长度已变化");
-                }
-                String msg=output(p);
-                if(p.waitFor()!=0 || !msg.contains("Success")) err="Shizuku 安装未完成 "+msg;
+                } catch(IOException e) { writeError=e; }
+                String msg=PmInstall.readOutput(p);
+                err=PmInstall.error(p.waitFor(),msg);
+                if(writeError!=null && (msg.isEmpty() || err==null)) throw writeError;
+                if(err!=null) err="Shizuku 安装未完成 "+err;
             } finally { p.destroy(); }
         } catch(Exception ex) {err=ex.getMessage()==null?"Shizuku 安装失败":ex.getMessage();}
         reply.writeNoException();reply.writeString(err);return true;
