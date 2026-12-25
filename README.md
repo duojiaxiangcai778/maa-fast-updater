@@ -4,13 +4,13 @@
 
 | 使用环境 | 下载文件 | 能更新什么 |
 | --- | --- | --- |
-| Android 9 及以上 | 当前源码构建为 `MAA-fast-updater-1.4.2.apk`，已发布版本见[下载页](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/latest) | MaaMeow、MaaEnd 的 APK，以及获得 Root 后的 MaaMeow 资源 |
-| Linux ARM64 或 x86-64 | [maa-fast-linux.pyz](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.4.3/maa-fast-linux.pyz) | Linux 原生包、原生 MAA 资源，或通过 Droidloom 管理 APK 与 MaaMeow 独立资源 |
-| Windows x64 | [MaaPcHelper.exe](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.4.1/MaaPcHelper.exe) | 逐行启动、并发测速、记住路径、离线资源、本机同步和 MaaEnd 稳定版或测试版 |
+| Android 9 及以上 | [MAA-fast-updater-1.4.2.apk](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.4.4/MAA-fast-updater-1.4.2.apk) | MaaMeow、MaaEnd 的 APK，以及获得 Root 后的 MaaMeow 资源 |
+| Linux ARM64 或 x86-64 | [maa-fast-linux.pyz](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.4.4/maa-fast-linux.pyz) | Linux 原生包、原生 MAA 资源，或通过 Droidloom 管理 APK 与 MaaMeow 独立资源 |
+| Windows x64 | [MaaPcHelper.exe](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.4.4/MaaPcHelper.exe) | 逐行启动、并发测速、记住路径、离线资源、本机同步和 MaaEnd 稳定版或测试版 |
 
 ## Linux
 
-Linux 1.4.0 沿用 Android 版的浅蓝应用卡片。宽窗左右并排，窄窗上下排列。顶部切换「安卓助手」和「Linux 原生」，每张卡片显示本机版本、最新版本、下载大小和资源更新方式。打开窗口和切换环境时会查询版本，不会自动下载或安装。检查失败可以单独重试。
+Linux 1.4.1 支持直接覆盖安装。在平板上选择「安卓助手」，点目标卡片的「更新应用」即可。Droidloom 会保留应用数据，安装时安卓可能重启目标进程。无需先关闭助手，也不会卸载应用或重置整个安卓环境。仅检查版本时不会安装。
 
 「全部更新」只更新当前环境里已识别为安装且有新版的应用。未安装的应用可在对应卡片单独安装。Droidloom 中的应用是最新版本时，点「打开应用」可启动该应用。更新资源仍有独立入口。命令行不依赖 GTK，界面没有增加浏览器或 WebGL 依赖。
 
@@ -18,13 +18,15 @@ Linux 1.4.0 沿用 Android 版的浅蓝应用卡片。宽窗左右并排，窄�
 
 用普通用户运行 `python3 maa-fast-linux.pyz`。需要 Python 3.10 以上，图形界面还需 GTK 4 和 PyGObject。Fedora 可用 `sudo dnf install python3-gobject gtk4`。命令行无需图形库。
 
-安装了 Droidloom 的平板默认显示安卓选项。它调用 `droidloomctl install` 更新相同签名的独立 APK。APK 中的资源随整包更新。Linux 1.3.1 可直接更新 MaaMeow 独立资源。先退出 MaaMeow，在「安卓助手（Droidloom）」里点「更新资源」。通过 Linux 的 pkexec 授权一次后，更新器核对当前用户的 Droidloom 存储、安卓包名和 UID，降至该应用身份再处理官方 ZIP，按内置基线生成增量并原子替换。无需安卓 Root。仅支持标准数据目录、单用户 0 和 MAAPAK v1，不支持带删除标记的旧增量。资源未变时不写入。需要可用的 PolicyKit 图形授权代理。
+装有 Droidloom 的平板默认显示安卓选项。MaaEnd 资源随 APK 更新。MaaMeow 可在程序运行时单独点「更新资源」，按系统提示完成本次 Linux 管理员授权。秒更核对 Droidloom 存储、包名和 UID 后，以应用身份生成并校验增量，再原子替换。已打开的资源仍可读取，新资源下次加载时生效。应用同时修改资源时保留它刚写入的版本。仅支持标准数据目录、安卓用户 0 和 MAAPAK v1，不支持带删除标记的旧增量。
 
-Linux 1.3.3 会在版本查询超时后重新连接 GitHub，先尝试官方发布页，再按需查询官方 API。系统已有 ADB 连接且能唯一识别 Droidloom 时，可读取两个助手的本机版本。同版免下载，明确较新的数字版本不会被在线降级。未查到本机版本时会明确提示。
+秒更从 GitHub 官方 API 或官方发布页核实版本、架构、文件大小和 SHA-256。API 限流时，先核对官方标签与内置清单，必要时从该标签的官方文件列表核对摘要。无法确认来源或摘要时不安装。已有 ADB 连接且能唯一识别 Droidloom 时可读取本机版本。同版跳过在线下载，已知的数字版本不会降级。
 
-大于等于 16 MiB 且有官方 SHA-256 的公开本体包默认从 gh-proxy.org 和 gh-proxy.com 分段获取。加速站会看到请求方 IP 与公开包名。分段失败或摘要不符时，丢弃加速结果，回到 GitHub 官方下载。官方连接中断可在本次操作内尝试续传。版本信息和独立资源只走 GitHub 官方地址。
+下载前会读取环境代理或桌面手动 HTTP 代理。公开的正式安装包达到 1 MiB 时，系统代理、官方直连及 11 个 HTTPS 加速站在同一轮采样。每路最多 512 KiB，共用 4.5 秒窗口。按实际吞吐选线，最快线路支持分段时，8 MiB 及以上的包最多同时下载 6 个 4 MiB 分块。已完成的块直接写入对应位置，慢线或失败块单独重试。界面显示线路、进度和速度。关闭下载中的窗口后，已发起的任务在后台继续。
 
-选择 Linux 原生时，使用上游原生发布包。MAA 包含命令行程序、核心库和资源。MaaEnd 保留官方运行包结构。默认只管理 `~/.local/share/maa-fast-updater/` 下由本工具创建的副本，支持 XDG_DATA_HOME。不要在目标正在运行时更新。已有配置、用户目录和较新的独立资源会被保留。首次安装不覆盖同名的外部目录。
+加速站只获取公开安装包的原始发布 URL，可以看到请求方 IP 和包名。版本查询及无固定摘要的资源 ZIP 只从 GitHub 官方地址获取。独立资源同时测试可用的系统代理和官方直连，不混合不同快照。安装包摘要不符时丢弃错误副本，重新通过官方来源获取并校验。
+
+「Linux 原生」只管理 `~/.local/share/maa-fast-updater/` 下由本工具创建的副本，支持 XDG_DATA_HOME。先展开并核验新版，再切换整个目录。正在运行的进程可继续读取已打开的文件，下次启动使用新版。保留已知配置、用户目录和更新的独立资源。不会覆盖同名的外部目录。
 
 ```sh
 python3 maa-fast-linux.pyz check maa
@@ -66,6 +68,8 @@ Windows 2.5.1 在 `%LOCALAPPDATA%\MaaPcHelper\Backups` 为各安装实例分别�
 Windows 2.5.0 可在每行直接启动对应实例。下载时同时测试系统代理、官方直连及可用加速站，优先使用实测最快的线路。运行 `MaaPcHelper.exe`，添加程序路径或拖入快捷方式。先用“检查更新”查看变更，关闭游戏任务后再更新。程序支持记住多个实例、离线安装资源与同版本同步。更多用法见 [Windows 说明](windows/README.md)。
 
 ## 从源码构建
+
+Linux 回归测试使用 `python3 -m unittest discover -s tests`。测试不访问外网。覆盖并发选线、断块重试、官方摘要、覆盖安装、资源并发写入和暂存回退。文件锁、打开的资源句柄与目录交换需要在 Linux 上验证。
 
 安装回归测试位于 `tests/AndroidInstallTest.java`。按下方相同的类路径运行 `com.jinjin.maafast.AndroidInstallTest`，无需传参或连接手机。检查 Root 文件重定向、Shizuku 用户范围、输入长度和安装结果判定，覆盖单独的横杠导致的解析异常。
 

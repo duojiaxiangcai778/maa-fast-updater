@@ -67,8 +67,13 @@ class LinuxUpdater(unittest.TestCase):
         for project in api['PROJECTS']:
             for arch in ['aarch64','x86_64']:
                 matches=[v for v in api['BUNDLED'] if v['name']==api['filename'](project,v['tag'],arch)]
-                self.assertEqual(len(matches),1)
-                self.assertRegex(matches[0]['sha'],r'^[a-f0-9]{64}$')
+                self.assertTrue(matches)
+                self.assertEqual(len(matches),len({x['tag'] for x in matches}))
+                for item in matches:
+                    self.assertRegex(item['sha'],r'^[a-f0-9]{64}$')
+                    self.assertGreater(item['size'],0)
+                if project in ("end","end-apk"):
+                    self.assertIn("v3.7.0",{x['tag'] for x in matches})
 
     def test_unsafe_paths(self):
         for name in ('/etc/passwd','../a','foo/../../file','C:/temp',r'a\b',''):
@@ -230,7 +235,9 @@ class TransferTests(unittest.TestCase):
     def test_fallback_discards_corrupt_mirror(self):
         m=self.m
         info={"url":"https://github.com/a/b/releases/download/v1/a.apk","size":16777216,"sha":"0"*64}
-        with tempfile.TemporaryDirectory() as td, self.patch.object(m,"_segment",return_value=b"bad"), \
+        mirror=m.Route("gh-proxy.org","https://gh-proxy.org/"+info["url"],mirror=True,ranged=True)
+        with tempfile.TemporaryDirectory() as td, self.patch.object(m,"_rank",return_value=[mirror]), \
+             self.patch.object(m,"_segment",side_effect=lambda r,n,a,b,*args:b"X"*(b-a+1)), \
              self.patch.object(m,"download") as official:
             dest=Path(td)/"app"
             m.package(info,dest,lambda t:None)

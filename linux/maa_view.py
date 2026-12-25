@@ -389,7 +389,7 @@ class Dashboard:
         self.status.set_visible(False)
         self.note_title.set_text("安卓助手  ·  Droidloom" if android else "Linux 原生助手")
         self.hint.set_text(
-            "更新前请退出正在执行的任务。单独更新 MaaMeow 资源时，需要一次 Linux 管理员授权。"
+            "直接覆盖安装，保留数据。单独更新 MaaMeow 资源时，需要 Linux 管理员授权。"
             if android and self.api.shutil.which("droidloomctl") else
             "未检测到 Droidloom。可切换到 Linux 原生，或在安装 Droidloom 后重试。"
             if android else "只管理秒更安装的本机副本。安装目录为 " + str(self.api.BASE))
@@ -400,7 +400,8 @@ class Dashboard:
 
     def closing(self, *_):
         if self.busy:
-            self.message("请等待当前操作完成后再关闭。")
+            # Keep the held application alive until the active install completes.
+            self.win.set_visible(False)
             return True
         self.closed = True
         self.generation += 1
@@ -485,10 +486,15 @@ class Dashboard:
         for k, act in actions:
             self.cards[k].action.set_label({"launch":"正在打开…","resources":"更新资源中…",
                                            "install":"正在更新…"}[act])
-        def report(text):
+        def report(text, fraction):
             if not self.closed and self.busy:
                 self.message(text)
-                self.progress.pulse()
+                if fraction is None:
+                    self.progress.pulse()
+                    self.batch.set_label("正在处理…")
+                else:
+                    self.progress.set_fraction(fraction)
+                    self.batch.set_label(f"正在下载  {fraction:.0%}")
             return False
         def worker():
             results = []
@@ -500,7 +506,7 @@ class Dashboard:
                         result = "已打开应用"
                     else:
                         result = self.api.run(k, act, lambda msg, prefix=name: GLib.idle_add(
-                            report, prefix + "  ·  " + str(msg)[:240]))
+                            report, prefix + "  ·  " + str(msg)[:240], getattr(msg, "fraction", None)))
                     problem = False
                     self.api.launch_event(k + " " + act + " ok")
                 except subprocess.TimeoutExpired:
@@ -530,5 +536,9 @@ class Dashboard:
             self.cards[k].show()
         self.message("\n".join(x[2] for x in results), any(x[4] for x in results))
         self.update_buttons()
+        if not self.win.get_visible():
+            self.closed = True
+            self.generation += 1
+            self.win.destroy()
         self.app.release()
         return False

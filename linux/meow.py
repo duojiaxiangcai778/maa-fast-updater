@@ -153,7 +153,11 @@ def generate(apk, archive, previous=None):
         check(unpack(f, index[name]) == items[name])
     return version, data, len(items)
 
-def commit(data, root):
+def _identity(metadata):
+    return metadata.st_dev, metadata.st_ino, metadata.st_size, metadata.st_mtime_ns
+
+
+def commit(data, root, *, expected=None):
     root = Path(root)
     for n in ("files", "maa", "ro"):
         root /= n
@@ -175,6 +179,12 @@ def commit(data, root):
             f.flush()
             os.fsync(f.fileno())
         check(Path(tmp).read_bytes() == data)
+        # An open pack remains readable through the old inode. If MaaMeow
+        # wrote a newer overlay while we were preparing ours, leave it alone.
+        if expected is not None:
+            current = _identity(dest.lstat()) if dest.exists() else ()
+            check(not dest.is_symlink() and current == expected,
+                  "应用刚刚更新了资源，已保留现有版本，请重新检查")
         os.replace(tmp, dest)
         check(dest.read_bytes() == data)
     finally:
@@ -183,12 +193,14 @@ def commit(data, root):
 def apply(apk, archive, root):
     old = Path(root)/"files/maa/ro"/PACK
     check(not old.is_symlink())
-    with old.open("rb") if old.is_file() else io.BytesIO() as prev:
-        version, data, count = generate(apk, archive, prev if old.is_file() else None)
+    exists = old.is_file()
+    with old.open("rb") if exists else io.BytesIO() as prev:
+        expected = _identity(os.fstat(prev.fileno())) if exists else ()
+        version, data, count = generate(apk, archive, prev if exists else None)
     if data is None:
         return "当前资源已是最新或更新 · "+version
-    commit(data, root)
-    return f"已更新 MaaMeow 资源 · {version} · {count} 项，重新打开应用生效"
+    commit(data, root, expected=expected)
+    return f"已更新 MaaMeow 资源 · {version} · {count} 项，下次加载时生效"
 
 def authorized():
     check(os.geteuid() == 0, "需要本次 Linux 管理员授权")
@@ -209,12 +221,6 @@ def authorized():
     roots = [p for p in (data/"user/0"/PKG, data/"data"/PKG)
              if p.resolve() == p and p.is_dir() and p.stat().st_uid == uid]
     check(roots, "无法核实安卓应用数据归属")
-    for proc in Path("/proc").glob("[0-9]*"):
-        try:
-            if proc.stat().st_uid == uid and (proc/"cmdline").read_bytes().split(b"\0")[0].startswith(PKG.encode()):
-                raise ValueError("请先退出 MaaMeow，避免打断正在运行的任务")
-        except OSError:
-            pass
     apks = [p for p in (data/"app").glob("~~*/"+PKG+"-*/base.apk")
             if p.resolve() == p and p.is_file()]
     check(len(apks) == 1, "无法唯一定位 MaaMeow 安装包")

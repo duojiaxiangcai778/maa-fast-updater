@@ -10,7 +10,7 @@ if Path(__file__).parent.is_dir() and str(Path(__file__).resolve().parent) not i
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 import maa_transfer as transfer
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 BASE = Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share") / "maa-fast-updater"
 ARCH = {"amd64": "x86_64", "arm64": "aarch64"}.get(platform.machine().lower(),platform.machine().lower())
 PROJECTS = {"maa": ("MAA 明日方舟", "MaaAssistantArknights/MaaAssistantArknights", "MAA"),
@@ -21,6 +21,30 @@ NATIVE = ("maa","end")
 RESOURCE_URL = "https://codeload.github.com/MaaAssistantArknights/MaaResource/zip/refs/heads/main"
 # Official asset digests allow installation of these exact packages without network access.
 BUNDLED = [
+    {
+        "tag": "v3.7.0",
+        "name": "MaaEnd-android-arm64-v8a-v3.7.0.apk",
+        "size": 305417482,
+        "sha": "cbb67e13dafce8bc9a60dd80e66474c2aa4b83431911dd3ce0e451a465759ecb"
+    },
+    {
+        "tag": "v3.7.0",
+        "name": "MaaEnd-android-x86_64-v3.7.0.apk",
+        "size": 310215839,
+        "sha": "5b186303f927b5eded08176bcdf584ceedca90c587fb5a8716468a20463803ea"
+    },
+    {
+        "tag": "v3.7.0",
+        "name": "MaaEnd-linux-aarch64-v3.7.0.tar.gz",
+        "size": 320990650,
+        "sha": "520d338f2cf309b185322d0bdd3dbe0afd5290fb987ba0065614543b1582fbd3"
+    },
+    {
+        "tag": "v3.7.0",
+        "name": "MaaEnd-linux-x86_64-v3.7.0.tar.gz",
+        "size": 470654095,
+        "sha": "9dcb08298901e1dccd207b16e2488b7e8d076e3b7db07f787c9bc0bc3d976251"
+    },
     {
         "tag": "v3.6.0",
         "name": "MaaEnd-android-arm64-v8a-v3.6.0.apk",
@@ -225,15 +249,22 @@ def ensure_target(k):
         raise ValueError("同名目录不是本工具管理的安装，已保护原文件")
     if target.exists() and any(p.is_symlink() for p in target.rglob("*")):
         raise ValueError("安装目录包含链接，请先检查")
-    if Path("/proc").exists():
-        for pid in Path("/proc").glob("[0-9]*"):
-            try:
-                exe=Path(os.readlink(pid/"exe"))
-                if exe.is_relative_to(target):raise ValueError("请先关闭正在运行的目标程序")
-            except OSError:pass
     return target
 
 def swap(new, final):
+    # Switch a complete tree, never truncate mapped executables of a running app.
+    if final.exists() and sys.platform.startswith("linux"):
+        import ctypes, errno
+        exchange = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
+        if exchange is not None:
+            exchange.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+            exchange.restype = ctypes.c_int
+            # AT_FDCWD, RENAME_EXCHANGE. Both paths are in the same managed filesystem.
+            if exchange(-100, os.fsencode(new), -100, os.fsencode(final), 2) == 0:
+                return
+            error = ctypes.get_errno()
+            if error not in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
+                raise OSError(error, os.strerror(error))
     old=new.parent/"previous"
     if final.exists():final.rename(old)
     try:new.rename(final)
@@ -324,6 +355,8 @@ def resources(archive, temp):
 def install_android(k,p,info):
     exe=shutil.which("droidloomctl")
     if not exe:raise RuntimeError("该系统未安装 Droidloom")
+    # Droidloom installs in place, including when the old package is running.
+    # Never uninstall, clear data or stop the entire Android environment.
     result = subprocess.run([exe, "install", "--json", str(p)], capture_output=True, timeout=300)
     try:
         response = json.loads(result.stdout)
@@ -334,7 +367,7 @@ def install_android(k,p,info):
     current = android_version(k)
     if current and current.lstrip("v") != info["tag"].lstrip("v"):
         raise RuntimeError("安装后的版本与目标不一致，请重新检查版本。")
-    return info["tag"]+" 已安装到 Droidloom"
+    return info["tag"]+" 已安装到 Droidloom，已保留应用数据"
 
 def run(k,action,progress=print,offline=None):
     if action == "check":
@@ -363,6 +396,9 @@ def run(k,action,progress=print,offline=None):
             p=Path(offline)
             info=next((v for v in BUNDLED if v["name"]==p.name and v["name"]==filename(k,v["tag"])),None)
             if not info:raise ValueError("离线包必须是本版本记录的官方原名文件")
+            current = installed_tag(k)
+            if current and version_state(current,info["tag"]) == "本机版本更新，已跳过降级":
+                raise ValueError("本机版本较新，已阻止离线降级")
             local=tmp/info["name"];shutil.copyfile(p,local);p=local
         else:
             info, current, status = check_release(k, progress)
@@ -373,7 +409,7 @@ def run(k,action,progress=print,offline=None):
         progress("正在核对官方 SHA-256")
         verify_asset(p,info,k)
         if k in NATIVE:return install_native(k,p,info,tmp,progress)
-        progress("正在通过 Droidloom 安装 APK")
+        progress("正在覆盖安装，保留应用数据…")
         return install_android(k,p,info)
 
 def launch_event(message):
