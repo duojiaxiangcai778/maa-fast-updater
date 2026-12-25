@@ -9,6 +9,9 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.concurrent.*;
 
 /** GitHub 查询 + 下载地址拼接。 */
 public class Net {
@@ -34,6 +37,7 @@ public class Net {
         public final boolean range;
         /** 采样吞吐（B/s），0 表示没测到 */
         public double speed;
+        long totalBytes;
 
         Route(String prefix, boolean range) {
             this.prefix = prefix;
@@ -99,10 +103,12 @@ public class Net {
             conn.setRequestProperty("Range", "bytes=0-" + (limit - 1));
             int code = conn.getResponseCode();
             if (!"https".equalsIgnoreCase(conn.getURL().getProtocol())) return null;
+            long measured = 0;
             if (code == 206) {
                 String h = conn.getHeaderField("Content-Range");
                 if (h == null) return null;
                 long total = Long.parseLong(h.substring(h.lastIndexOf('/') + 1));
+                measured = total;
                 if (total <= 0 || (expected > 0 && total != expected)) return null;
                 limit = (int)Math.min(limit, total);
                 if (!h.equals("bytes 0-" + (limit - 1) + "/" + total)) return null;
@@ -121,6 +127,7 @@ public class Net {
                 }
                 if (got < Math.min(32768, limit)) return null;
                 Route r = new Route(prefix, code == 206);
+                r.totalBytes = measured;
                 r.speed = got * 1e9 / Math.max(1L, System.nanoTime() - start);
                 return r;
             }
@@ -153,36 +160,135 @@ public class Net {
         return prefix.isEmpty() ? url : prefix + url;
     }
 
-    /** 查询最新 release，并按 target 挑出本机架构的资产。 */
+    /** Race independent official sources when the API stalls or rejects a request. */
     public static Release fetchLatest(Target target, String accel) throws Exception {
         String api = "https://api.github.com/repos/" + target.repo + "/releases/latest";
-        Exception last = null;
-        for (String prefix : new String[]{SYSTEM, ""}) {
-            HttpURLConnection conn = null;
-            try {
-                conn = connection(prefix, api);
-                conn.setRequestProperty("Accept", "application/vnd.github+json");
-                int code = conn.getResponseCode();
-                if (code != 200) {
-                    last = new Exception("HTTP " + code);
-                    continue;
-                }
-                String body = readAll(conn.getInputStream());
-                return parse(body, target);
-            } catch (Exception e) {
-                last = e;
-            } finally {
-                if (conn != null) conn.disconnect();
+        boolean proxy = hasProxy(api);
+        ExecutorService workers = Executors.newFixedThreadPool(proxy ? 4 : 2);
+        CompletionService<Release> done = new ExecutorCompletionService<>(workers);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+        boolean limited = false;
+        Release missing = null;
+        try {
+            done.submit(() -> fromApi(target, api, SYSTEM));
+            Future<Release> first = done.poll(1200, TimeUnit.MILLISECONDS);
+            if (first != null) {
+                try {
+                    Release r = first.get();
+                    if (r.hasAsset) return r;
+                    missing = r;
+                } catch (ExecutionException e) { limited = e.getCause() instanceof RateLimit; }
             }
+            done.submit(() -> fromPage(target, SYSTEM));
+            if (proxy) {
+                done.submit(() -> fromApi(target, api, ""));
+                done.submit(() -> fromPage(target, ""));
+            }
+            for (int n = (first == null ? 1 : 0) + (proxy ? 3 : 1); n > 0; n--) {
+                Future<Release> f = done.poll(deadline-System.nanoTime(), TimeUnit.NANOSECONDS);
+                if (f == null) break;
+                try {
+                    Release r = f.get();
+                    if (r.hasAsset) return r;
+                    missing = r;
+                } catch (ExecutionException e) { limited |= e.getCause() instanceof RateLimit; }
+            }
+            if (missing != null) return missing;
+            throw new java.io.IOException(limited ? "GitHub 暂时限流，官方发布页也未能确认版本，请稍后重试"
+                    : "GitHub 接口和官方发布页均未能确认版本，请检查网络后重试");
+        } finally { workers.shutdownNow(); }
+    }
+
+    private static final class RateLimit extends java.io.IOException {}
+
+    private static HttpURLConnection query(String prefix, String url) throws Exception {
+        HttpURLConnection c = connection(prefix, url);
+        c.setConnectTimeout(4500);
+        c.setReadTimeout(5500);
+        c.setInstanceFollowRedirects(false);
+        c.setRequestProperty("Accept-Encoding", "identity");
+        return c;
+    }
+
+    private static String payload(HttpURLConnection c) throws Exception {
+        int status = c.getResponseCode();
+        if (status == 403 || status == 429) throw new RateLimit();
+        if (status != 200) throw new java.io.IOException("HTTP " + status);
+        try (InputStream in = c.getInputStream()) {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                if (Thread.currentThread().isInterrupted() || bytes.size()+n > 4194304)
+                    throw new java.io.IOException("版本查询已停止");
+                bytes.write(buf,0,n);
+            }
+            return bytes.toString("UTF-8");
         }
-        throw last == null ? new Exception("无法连接 GitHub") : last;
+    }
+
+    private static Release fromApi(Target target, String api, String prefix) throws Exception {
+        HttpURLConnection c = query(prefix, api);
+        try {
+            c.setRequestProperty("Accept", "application/vnd.github+json");
+            return parse(payload(c), target);
+        } finally { c.disconnect(); }
+    }
+
+    static Release fromPage(Target target, String prefix) throws Exception {
+        String base = "https://github.com/" + target.repo + "/releases/";
+        HttpURLConnection c = query(prefix, base+"latest");
+        String tag;
+        try {
+            int status = c.getResponseCode();
+            if (status != 302 && status != 301 && status != 307 && status != 308)
+                throw new java.io.IOException("发布页未返回正式版本");
+            String location = new URL(c.getURL(), c.getHeaderField("Location")).toString();
+            if (!location.startsWith(base+"tag/")) throw new java.io.IOException("发布地址异常");
+            tag = location.substring((base+"tag/").length());
+            checkTag(tag);
+        } finally { c.disconnect(); }
+        c = query(prefix, base+"expanded_assets/"+tag);
+        try { return pageAsset(target, tag, payload(c)); }
+        finally { c.disconnect(); }
+    }
+
+    private static void checkTag(String tag) throws java.io.IOException {
+        if (!tag.matches("[vV]?[0-9][A-Za-z0-9.+-]{0,63}")) throw new java.io.IOException("发布版本异常");
+    }
+
+    static Release pageAsset(Target target, String tag, String html) throws Exception {
+        checkTag(tag);
+        String path = "/" + target.repo + "/releases/download/" + tag + "/";
+        Matcher links = Pattern.compile("href=\"" + Pattern.quote(path) + "([A-Za-z0-9_.+-]+\\.apk)\"").matcher(html);
+        while (links.find()) {
+            String name = links.group(1);
+            if (!target.matchAsset(name) || !UpdateCache.matches(target.kind,name)) continue;
+            int end = html.indexOf("</li>", links.end());
+            if (end < 0) break;
+            String row = html.substring(links.end(),end);
+            if (row.contains("<li") || row.contains("/releases/download/")) continue;
+            Matcher sha = Pattern.compile("sha256:[0-9a-fA-F]{64}\\b").matcher(row);
+            if (!sha.find()) continue;
+            String digest = sha.group();
+            while (sha.find()) if (!digest.equalsIgnoreCase(sha.group()))
+                throw new java.io.IOException("官方摘要冲突");
+            Release r = new Release(tag, Release.normalize(tag), name, 0,
+                    "https://github.com"+path+name, true);
+            r.digest = digest;
+            return r;
+        }
+        throw new java.io.IOException("无法核实官方安装包");
     }
 
     private static Release parse(String body, Target target) throws Exception {
         JSONObject root = new JSONObject(body);
         String tag = root.optString("tag_name", "");
+        checkTag(tag);
+        if (root.optBoolean("draft") || root.optBoolean("prerelease")) throw new java.io.IOException("非正式发布");
         String version = Release.normalize(tag);
         JSONArray assets = root.optJSONArray("assets");
+        if (assets == null || assets.length() == 0) throw new java.io.IOException("发布信息不完整");
         if (assets != null) {
             for (int i = 0; i < assets.length(); i++) {
                 JSONObject a = assets.getJSONObject(i);
@@ -190,7 +296,7 @@ public class Net {
                 if (!target.matchAsset(name)) continue;
                 long size = a.optLong("size", 0L);
                 String url = a.optString("browser_download_url", "");
-                if(!name.matches("[a-zA-Z0-9_.+-]+") || !url.startsWith("https://github.com/"+target.repo+"/releases/download/"))continue;
+                if(!UpdateCache.matches(target.kind,name) || !url.equals("https://github.com/"+target.repo+"/releases/download/"+tag+"/"+name))continue;
                 Release release=new Release(tag,version,name,size,url,true);
                 release.digest=a.optString("digest","");
                 return release;
@@ -207,7 +313,7 @@ public class Net {
         conn.setConnectTimeout(CONNECT_TIMEOUT);
         conn.setReadTimeout(READ_TIMEOUT);
         conn.setInstanceFollowRedirects(true);
-        conn.setRequestProperty("User-Agent", "MaaFast/1.4.2 (Android)");
+        conn.setRequestProperty("User-Agent", "MaaFast/1.4.3 (Android)");
         return conn;
     }
 

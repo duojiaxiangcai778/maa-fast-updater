@@ -60,7 +60,7 @@ Write-Host '[1/6] resources compiled'
     -I $androidJar `
     --manifest 'AndroidManifest.xml' `
     --min-sdk-version 28 --target-sdk-version 34 `
-    --version-code 9 --version-name 1.4.2 `
+    --version-code 10 --version-name 1.4.3 `
     --auto-add-overlay `
     'build\res.zip'
 if ($LASTEXITCODE -ne 0) { throw 'aapt2 link failed' }
@@ -145,7 +145,7 @@ if (-not (Test-Path $ks)) {
 }
 $release = Join-Path $srcRoot 'dist'
 [void][IO.Directory]::CreateDirectory($release)
-$out = Join-Path $release 'MAA-fast-updater-1.4.2.apk'
+$out = Join-Path $release 'MAA-fast-updater-1.4.3.apk'
 $env:MAAFAST_SIGNING_PASS=$ksPass
 & (Join-Path $bt 'apksigner.bat') sign `
     --ks $ks --ks-pass env:MAAFAST_SIGNING_PASS --key-pass env:MAAFAST_SIGNING_PASS `

@@ -4,9 +4,9 @@
 
 | 使用环境 | 下载文件 | 能更新什么 |
 | --- | --- | --- |
-| Android 9 及以上 | [MAA-fast-updater-1.4.2.apk](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.4.4/MAA-fast-updater-1.4.2.apk) | MaaMeow、MaaEnd 的 APK，以及获得 Root 后的 MaaMeow 资源 |
-| Linux ARM64 或 x86-64 | [maa-fast-linux.pyz](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.4.4/maa-fast-linux.pyz) | Linux 原生包、原生 MAA 资源，或通过 Droidloom 管理 APK 与 MaaMeow 独立资源 |
-| Windows x64 | [MaaPcHelper.exe](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.4.4/MaaPcHelper.exe) | 逐行启动、并发测速、记住路径、离线资源、本机同步和 MaaEnd 稳定版或测试版 |
+| Android 9 及以上 | [MAA-fast-updater-1.4.3.apk](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.4.5/MAA-fast-updater-1.4.3.apk) | MaaMeow、MaaEnd 的 APK，以及获得 Root 后的 MaaMeow 资源 |
+| Linux ARM64 或 x86-64 | [maa-fast-linux.pyz](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.4.5/maa-fast-linux.pyz) | Linux 原生包、原生 MAA 资源，或通过 Droidloom 管理 APK 与 MaaMeow 独立资源 |
+| Windows x64 | [MaaPcHelper.exe](https://github.com/duojiaxiangcai778/maa-fast-updater/releases/download/v1.4.5/MaaPcHelper.exe) | 逐行启动、并发测速、记住路径、离线资源、本机同步和 MaaEnd 稳定版或测试版 |
 
 ## Linux
 
@@ -46,6 +46,8 @@ python3 maa-fast-linux.pyz status
 Linux 1.3.2 在 Denial 或装有 Droidloom 的桌面上默认使用 GTK 的 Cairo 渲染。再次启动时唤回已有窗口。启动、窗口显示和再次激活的简要记录位于 `~/.local/state/maa-fast-updater/startup.log`，遵循 XDG_STATE_HOME。日志不收集下载地址和账户信息。Linux 1.3.3 使用独立的 com.jinjin.MaaFastLinux 窗口标识，避免与安卓秒更混淆。
 
 ## Android
+
+1.4.3 在 GitHub API 限流、响应慢或不可用时，通过官方发布页查询正式版本，核对对应架构和 SHA-256。重复刷新时只采用最新一轮结果。
 
 1.4.2 修复部分安卓设备更新 MaaEnd 或 MaaMeow 时出现的 `Unknown option -`。Root 和 Shizuku 静默安装都改为只传入 APK 字节数，由系统从标准输入读取。失败时优先显示安装器返回的原因。覆盖安装新版助手后，点对应应用的更新按钮即可。原安装包仍在缓存且通过校验时会直接复用，无需重新下载。
 

@@ -167,7 +167,7 @@ public class MainActivity extends Activity {
         root.addView(header, margins(0, 0, dp(20), 0));
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("v1.4.2   ·   Android   ·   多源加速");
+        subtitle.setText("v1.4.3   ·   Android   ·   多源加速");
         subtitle.setTextColor(SUB);
         subtitle.setTextSize(12);
         subtitle.setPadding(0, dp(2), 0, 0);
@@ -493,7 +493,9 @@ public class MainActivity extends Activity {
         }
     }
 
+    private int checkGeneration;
     private void checkAll() {
+        final int generation = ++checkGeneration;
         for (Card c : cards) {
             c.state = Card.CHECKING;
             c.release = null;
@@ -514,9 +516,10 @@ public class MainActivity extends Activity {
             pool.submit(() -> {
                 try {
                     Release r = Net.fetchLatest(c.target, accel);
-                    ui.post(() -> applyRelease(c, r));
+                    ui.post(() -> { if (generation == checkGeneration) applyRelease(c, r); });
                 } catch (Exception e) {
                     ui.post(() -> {
+                        if (generation != checkGeneration) return;
                         c.state = Card.ERROR;
                         c.badge.setText("查询失败");
                         c.badge.setTextColor(ERR);

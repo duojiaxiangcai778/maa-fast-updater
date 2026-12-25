@@ -164,6 +164,8 @@ public class Downloader {
         if (listener != null) listener.onRoute("正在并发测速，选择最快线路…");
         List<Net.Route> routes = Net.measure(rawUrl, Net.prefixes(accel), expectSize);
         Net.Route best = routes.get(0);
+        if (expectSize == 0 && rawUrl.endsWith(".apk") && best.totalBytes > 0
+                && best.totalBytes <= 1500000000L) expectSize = best.totalBytes;
         if (listener != null) listener.onRoute(best.speed > 0 ?
                 String.format(java.util.Locale.US, "选用 %s · %.2f MB/s", Net.label(best.prefix), best.speed / 1048576.0)
                 : "测速超时，回退官方连接");
